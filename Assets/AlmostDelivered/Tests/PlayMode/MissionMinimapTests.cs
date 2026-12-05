@@ -57,6 +57,58 @@ namespace AlmostDelivered.Tests.PlayMode
         }
 
         [Test]
+        public void CheckpointReinforcementsStartBeyondCompactMinimap()
+        {
+            var reinforcementObject = new GameObject("Reinforcement test spawner");
+            reinforcementObject.transform.SetParent(root.transform, false);
+            var reinforcements = reinforcementObject.AddComponent<PayloadWaveSpawner>();
+            reinforcements.Configure(player, null, null, null, null, null, null,
+                new[] { payload }, 711, 18);
+            reinforcements.ConfigureReinforcementVisibility(minimap, bounds);
+            reinforcements.SpawnWave(6, 0, false);
+
+            Assert.That(reinforcements.ActiveCount, Is.EqualTo(10));
+            var view = minimap.CompactViewBounds;
+            foreach (var enemy in reinforcements.LivingEnemies)
+                Assert.That(view.Contains(new Vector2(enemy.transform.position.x,
+                    enemy.transform.position.z)), Is.False,
+                    enemy.name + " appeared on the compact minimap");
+        }
+
+        [Test]
+        public void TravelReinforcementsRunInFromBeyondTheCompactMinimap()
+        {
+            var reinforcementObject = new GameObject("Travel reinforcement test spawner");
+            reinforcementObject.transform.SetParent(root.transform, false);
+            var reinforcements = reinforcementObject.AddComponent<PayloadWaveSpawner>();
+            reinforcements.Configure(player, null, null, null, null, null, null,
+                new[] { payload }, 733, 18);
+            reinforcements.ConfigureCargoTarget(payload);
+            reinforcements.ConfigureReinforcementVisibility(minimap,
+                new Rect(-125f, -250f, 250f, 500f));
+            player.position = payload.position = Vector3.zero;
+            var spawned = reinforcements.SpawnTravelGroup(
+                new PayloadEscortEncounter(75, 4, PayloadAssaultPattern.ForwardBlockade),
+                payload.position, Vector3.forward, new Rect(-125f, -250f, 250f, 500f), 4.5f);
+
+            Assert.That(spawned, Is.True);
+            Assert.That(reinforcements.ActiveCount, Is.GreaterThan(0));
+            var view = minimap.CompactViewBounds;
+            var movedCloser = false;
+            foreach (var enemy in reinforcements.LivingEnemies)
+            {
+                var start = enemy.transform.position;
+                Assert.That(view.Contains(new Vector2(start.x, start.z)), Is.False);
+                enemy.Tick(1f, .5f);
+                var before = Vector3.ProjectOnPlane(start - payload.position, Vector3.up).magnitude;
+                var after = Vector3.ProjectOnPlane(enemy.transform.position - payload.position,
+                    Vector3.up).magnitude;
+                if (after < before - .01f) movedCloser = true;
+            }
+            Assert.That(movedCloser, Is.True);
+        }
+
+        [Test]
         public void ConfigureCreatesStaticRouteAndCheckpointViewsOnce()
         {
             Assert.That(minimap.RouteSegmentCount, Is.EqualTo(route.Points.Count - 1));
@@ -125,7 +177,7 @@ namespace AlmostDelivered.Tests.PlayMode
         public void PlayerPayloadAndEnemyIconsTrackProjectedPositions()
         {
             player.position = new Vector3(10f, 0f, 20f);
-            payload.position = new Vector3(-10f, 0f, -20f);
+            payload.position = new Vector3(-10f, 0f, 10f);
             var enemy = waves.LivingEnemies.First();
             enemy.transform.position = new Vector3(5f, 0f, 10f);
 
@@ -133,11 +185,32 @@ namespace AlmostDelivered.Tests.PlayMode
             var panelRect = minimap.GetComponent<RectTransform>().rect;
 
             var viewBounds = minimap.CurrentViewBounds;
-            Assert.That(viewBounds.width, Is.LessThan(bounds.width + .001f));
+            Assert.That(viewBounds.width, Is.EqualTo(70f).Within(.001f));
             Assert.That(viewBounds.height, Is.LessThan(bounds.height));
+            Assert.That(viewBounds.center.x, Is.EqualTo(player.position.x).Within(.001f));
+            Assert.That(viewBounds.center.y, Is.EqualTo(player.position.z).Within(.001f));
             Assert.That(minimap.PlayerIcon.anchoredPosition, Is.EqualTo(MissionMinimap.ProjectWorldInsidePanel(player.position, viewBounds, panelRect)));
             Assert.That(minimap.PayloadIcon.anchoredPosition, Is.EqualTo(MissionMinimap.ProjectWorldInsidePanel(payload.position, viewBounds, panelRect)));
             Assert.That(minimap.GetEnemyIcon(enemy.EnemyId).anchoredPosition, Is.EqualTo(MissionMinimap.ProjectWorldInsidePanel(enemy.transform.position, viewBounds, panelRect)));
+        }
+
+        [Test]
+        public void PlayableEdgeKeepsPlayerCenteredAndShowsBlockedExterior()
+        {
+            player.position = new Vector3(bounds.xMax - 1f, 0f, 0f);
+            payload.position = new Vector3(bounds.xMin + 2f, 0f, 0f);
+            minimap.Refresh();
+
+            var panelRect = minimap.GetComponent<RectTransform>().rect;
+            Assert.That(minimap.CurrentViewBounds.center.x,
+                Is.EqualTo(player.position.x).Within(.001f));
+            Assert.That(minimap.PlayerIcon.anchoredPosition.x,
+                Is.EqualTo(panelRect.center.x).Within(.001f));
+            Assert.That(minimap.transform.Find("Impassable East").gameObject.activeSelf, Is.True);
+            Assert.That(minimap.PayloadIcon.gameObject.activeSelf, Is.False);
+            Assert.That(minimap.MainObjectiveArrow.gameObject.activeSelf, Is.True);
+            Assert.That(minimap.MainObjectiveArrow.anchoredPosition.x,
+                Is.LessThan(minimap.PlayerIcon.anchoredPosition.x));
         }
 
         [Test]
@@ -179,10 +252,12 @@ namespace AlmostDelivered.Tests.PlayMode
             minimap.Refresh();
 
             var marker = minimap.transform.Find("Evacuation Site") as RectTransform;
-            Assert.That(marker.gameObject.activeSelf, Is.True);
-            Assert.That(minimap.EvacuationArrow.gameObject.activeSelf, Is.True);
-            Assert.That(marker.anchoredPosition.y, Is.GreaterThan(minimap.PlayerIcon.anchoredPosition.y));
-            Assert.That(minimap.GetComponent<RectTransform>().rect.Contains(marker.anchoredPosition), Is.True);
+            Assert.That(marker.gameObject.activeSelf, Is.False);
+            Assert.That(minimap.MainObjectiveArrow.gameObject.activeSelf, Is.True);
+            Assert.That(minimap.MainObjectiveArrow.anchoredPosition.y,
+                Is.GreaterThan(minimap.PlayerIcon.anchoredPosition.y));
+            Assert.That(minimap.GetComponent<RectTransform>().rect.Contains(
+                minimap.MainObjectiveArrow.anchoredPosition), Is.True);
 
             player.position = new Vector3(26f, 0f, -40f);
             target = new Vector3(27f, 0f, 40f);
@@ -190,13 +265,14 @@ namespace AlmostDelivered.Tests.PlayMode
                 PayloadMissionPhase.EvacuationTravel, 20f, 0f, 0f, 0, -1, 0, 1, 0,
                 false, false, evacuationTarget: target));
             minimap.Refresh();
-            Assert.That(marker.anchoredPosition.x,
+            Assert.That(minimap.MainObjectiveArrow.anchoredPosition.x,
                 Is.LessThanOrEqualTo(minimap.GetComponent<RectTransform>().rect.xMax -
-                    MissionMinimap.ContentPadding - 12f + .001f));
+                    MissionMinimap.ContentPadding - 18f + .001f));
 
             player.position = target;
             minimap.Refresh();
-            Assert.That(minimap.EvacuationArrow.gameObject.activeSelf, Is.False);
+            Assert.That(minimap.MainObjectiveArrow.gameObject.activeSelf, Is.False);
+            Assert.That(marker.gameObject.activeSelf, Is.True);
             Assert.That(marker.anchoredPosition,
                 Is.EqualTo(MissionMinimap.ProjectWorldInsidePanel(target, minimap.CurrentViewBounds,
                     minimap.GetComponent<RectTransform>().rect)));
@@ -221,10 +297,8 @@ namespace AlmostDelivered.Tests.PlayMode
 
             minimap.Refresh();
 
-            var panelRect = minimap.GetComponent<RectTransform>().rect;
-            Assert.That(minimap.PayloadIcon.gameObject.activeSelf, Is.True);
-            Assert.That(minimap.PayloadIcon.anchoredPosition,
-                Is.EqualTo(MissionMinimap.ProjectWorldInsidePanel(payload.position, minimap.CurrentViewBounds, panelRect)));
+            Assert.That(minimap.PayloadIcon.gameObject.activeSelf, Is.False);
+            Assert.That(minimap.MainObjectiveArrow.gameObject.activeSelf, Is.True);
             Assert.That(minimap.EnemyIconCount, Is.EqualTo(10));
             Assert.That(minimap.transform.Find("Route Segment 1").gameObject.activeSelf, Is.False);
             Assert.That(minimap.transform.Find("Checkpoint 1").gameObject.activeSelf, Is.False);
@@ -259,6 +333,7 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(objective.text, Does.Contain("50%"));
 
             mission.ApplySnapshot(Snapshot(0f, 0));
+            player.position = route.Points[0];
             minimap.Refresh();
 
             Assert.That(minimap.transform.Find("Route Segment 1").gameObject.activeSelf, Is.True);

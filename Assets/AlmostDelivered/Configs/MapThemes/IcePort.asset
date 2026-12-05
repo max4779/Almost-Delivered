@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 173e90c8dea479a4faf770c8c82960a3, type: 3}
+  m_Name: IcePort
+  m_EditorClassIdentifier: 
+  terrainDetails:
+  - prefab: {fileID: 6301053167213050394, guid: 1a9dfbcbb7a1d574fba84d17c44820be, type: 3}
+    footprint: {x: 3.6, y: 2}
+  traversableTerrain:
+  - prefab: {fileID: 3337351821731068957, guid: 8e5a589b2c96c284a95321e50b1a5e15, type: 3}
+    footprint: {x: 7, y: 5.6}
+  - prefab: {fileID: 796231238951929271, guid: d8f86906de2a22b42a4335c1411cd24d, type: 3}
+    footprint: {x: 6, y: 4.4}
+  blockingObstacles:
+  - prefab: {fileID: 6967825805038020455, guid: ada6d811d59269643861cd73ccab4500, type: 3}
+    footprint: {x: 2.5, y: 2.5}
+  - prefab: {fileID: 7126471163381740234, guid: aca3359eb1a768046afc79cb1fa97b1e, type: 3}
+    footprint: {x: 4.3, y: 2.8}
+  - prefab: {fileID: 4906486650570991192, guid: 1416f15c989c6f045b3113c0654cc084, type: 3}
+    footprint: {x: 3.7, y: 2.8}
+  foliage:
+  - prefab: {fileID: 135063161041470195, guid: c1117ad25bdba484e94649547510ac08, type: 3}
+    footprint: {x: 1.8, y: 1.5}

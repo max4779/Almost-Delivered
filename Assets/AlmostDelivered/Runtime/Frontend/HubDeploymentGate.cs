@@ -8,10 +8,14 @@ namespace AlmostDelivered.Frontend
         [SerializeField] private GameObject prompt;
 
         private Collider gateTrigger;
+        private HubDepartureFlow departure;
         private HubPlayerController occupant;
         private Collider occupantCollider;
+        private float nextLaunchRequestAt;
 
-        public bool CanLaunch => occupant != null;
+        public bool CanLaunch => occupant != null && departure != null && departure.IsOpen;
+
+        public void BindFlow(HubDepartureFlow flow) => departure = flow;
 
         public void Configure(GameObject promptObject)
         {
@@ -41,18 +45,15 @@ namespace AlmostDelivered.Frontend
 
         private void Update()
         {
-            if (CanLaunch && occupant != null && !occupant.IsInputLocked && Input.GetKeyDown(KeyCode.E))
-            {
+            if (CanLaunch && !occupant.IsInputLocked && Time.time >= nextLaunchRequestAt)
                 RequestLaunch();
-            }
         }
 
         public void RequestLaunch()
         {
-            if (CanLaunch)
-            {
-                GameSceneFlow.LoadMissionPrototype();
-            }
+            if (!CanLaunch) return;
+            nextLaunchRequestAt = Time.time + .35f;
+            GameSceneFlow.LoadSelectedMission();
         }
 
         private void OnTriggerEnter(Collider other)
@@ -65,7 +66,7 @@ namespace AlmostDelivered.Frontend
 
             occupant = player;
             occupantCollider = other;
-            SetPrompt(true);
+            SetPrompt(false);
         }
 
         private void OnTriggerExit(Collider other)

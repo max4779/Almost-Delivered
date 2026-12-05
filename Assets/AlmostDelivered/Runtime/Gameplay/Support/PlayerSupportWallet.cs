@@ -2,6 +2,7 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEngine;
+using AlmostDelivered.Frontend;
 
 namespace AlmostDelivered.Gameplay.Support
 {
@@ -33,6 +34,24 @@ namespace AlmostDelivered.Gameplay.Support
         }
     }
 
+    /// <summary>Credits are part of the account profile and use its existing server sync.</summary>
+    public sealed class ProfileSupportStore : IPlayerSupportStore
+    {
+        private readonly PlayerTraitProfile profile;
+
+        public ProfileSupportStore(PlayerTraitProfile owner)
+        {
+            profile = owner ?? throw new ArgumentNullException(nameof(owner));
+        }
+
+        public int Load(string accountId) => profile.Progress != null ? profile.Progress.credits : 30;
+        public void Save(string accountId, int credits)
+        {
+            if (!profile.SetCredits(credits))
+                throw new InvalidOperationException("The account profile cannot update credits.");
+        }
+    }
+
     public sealed class PlayerSupportWallet
     {
         private readonly IPlayerSupportStore store;
@@ -58,10 +77,18 @@ namespace AlmostDelivered.Gameplay.Support
 
         public bool Grant(int amount)
         {
-            if (amount <= 0) return false;
-            Credits = Credits > int.MaxValue - amount ? int.MaxValue : Credits + amount;
+            if (amount <= 0 || Credits >= 1000000) return false;
+            Credits = (int)Math.Min(1000000L, (long)Credits + amount);
             Commit();
             return true;
+        }
+
+        public void Reload()
+        {
+            var current = Mathf.Max(0, store.Load(AccountId));
+            if (Credits == current) return;
+            Credits = current;
+            Changed?.Invoke(Credits);
         }
 
         private void Commit()

@@ -23,7 +23,9 @@ namespace AlmostDelivered.Frontend
             PlayerPrefs.SetString(AccountTokenKey, token);
             PlayerPrefs.SetInt("AlmostDelivered.CloudPendingSave.v1", 0);
             PlayerPrefs.Save();
-            new LocalPlayerTraitStore().Save(accountId, progress);
+            var store = new LocalPlayerTraitStore();
+            progress.MergePaidMissionIds(store.Load(accountId).paidMissionIds);
+            store.Save(accountId, progress);
             LocalPlayerAccount.UseAuthenticatedAccount(accountId);
             RemoteTraitSync.ResetAfterAccountChange();
         }

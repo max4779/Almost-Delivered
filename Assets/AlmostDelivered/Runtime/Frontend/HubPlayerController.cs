@@ -38,10 +38,17 @@ namespace AlmostDelivered.Frontend
 
         private void Start()
         {
+            HubAtmosphere.EnsureForScene();
+            HubDepartureFlow.EnsureForScene();
             var traits = GetComponent<PlayerTraitProfile>() ?? gameObject.AddComponent<PlayerTraitProfile>();
             traits.EnsureLocalAccount();
             RemoteTraitSync.Ensure().Attach(traits);
             SetWeaponType(PlayerWeaponLoadout.Selected);
+            CosmeticVisuals.ApplyCharacter(gameObject,
+                CosmeticProfileStore.Load(LocalPlayerAccount.CurrentAccountId));
+            var staminaBar = GameObject.Find("Hub Canvas/Player Stamina Bar");
+            if (staminaBar != null) staminaBar.SetActive(false);
+            HubPauseMenu.EnsureForScene(this);
         }
 
         public void SetWeaponType(PlayerWeaponType weapon)
@@ -67,7 +74,10 @@ namespace AlmostDelivered.Frontend
             if (Input.GetKeyDown(KeyCode.R)) Reload(Time.time);
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                ReturnToFrontend();
+                if (HubPauseMenu.Instance != null && HubPauseMenu.Instance.HandledEscapeThisFrame)
+                    return;
+                if (HubPauseMenu.Instance == null || !HubPauseMenu.Instance.Open())
+                    ReturnToFrontend();
                 return;
             }
 

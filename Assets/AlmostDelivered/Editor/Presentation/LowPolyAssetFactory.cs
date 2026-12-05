@@ -63,6 +63,22 @@ namespace AlmostDelivered.Presentation.Editor
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             }
         }
+
+        public static void RefreshCharactersFromCommandLine()
+        {
+            try
+            {
+                CreateOrUpdateAll();
+                Debug.Log("CONNECTED_CHARACTER_PREFABS_REFRESHED");
+                if (Application.isBatchMode) EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                else throw;
+            }
+        }
         static Material Mat(string name, Shader shader, Color color)
         {
             var path = Materials + "/" + name + ".mat";
@@ -133,16 +149,16 @@ namespace AlmostDelivered.Presentation.Editor
                     Part(body,"Beacon",PrimitiveType.Cylinder,new Vector3(0,.8f,0),new Vector3(.55f,.8f,.55f),color);
                     Part(body,"RuneRing",PrimitiveType.Cylinder,new Vector3(0,.1f,0),new Vector3(1.5f,.06f,1.5f),glow);
                 } else {
-                    Part(body,"Body",PrimitiveType.Cube,new Vector3(0,.95f,0),new Vector3(.7f,.9f,.45f),color);
-                    Part(body,"Head",PrimitiveType.Sphere,new Vector3(0,1.65f,0),Vector3.one*.52f,color);
+                    Part(body,"Body",PrimitiveType.Cube,new Vector3(0,.95f,0),new Vector3(.8f,.93f,.5f),color);
+                    Part(body,"Head",PrimitiveType.Sphere,new Vector3(0,1.63f,0),Vector3.one*.58f,color);
                     leftLeg=Child(body,"LeftLegPivot"); rightLeg=Child(body,"RightLegPivot");
                     leftLeg.localPosition=new Vector3(-.2f,.58f,0); rightLeg.localPosition=new Vector3(.2f,.58f,0);
-                    Part(leftLeg,"LegLeft",PrimitiveType.Cube,new Vector3(0,-.28f,0),new Vector3(.23f,.6f,.3f),rust);
-                    Part(rightLeg,"LegRight",PrimitiveType.Cube,new Vector3(0,-.28f,0),new Vector3(.23f,.6f,.3f),rust);
+                    Part(leftLeg,"LegLeft",PrimitiveType.Cube,new Vector3(0,-.28f,0),new Vector3(.27f,.64f,.34f),rust);
+                    Part(rightLeg,"LegRight",PrimitiveType.Cube,new Vector3(0,-.28f,0),new Vector3(.27f,.64f,.34f),rust);
                     left=Child(body,"LeftArmPivot"); right=Child(body,"RightArmPivot");
-                    left.localPosition = new Vector3(-.48f,1.3f,0); right.localPosition = new Vector3(.48f,1.3f,0);
-                    Part(left,"LeftArm",PrimitiveType.Cube,new Vector3(0,-.3f,0),new Vector3(.22f,.7f,.24f),color);
-                    Part(right,"RightArm",PrimitiveType.Cube,new Vector3(0,-.3f,0),new Vector3(.22f,.7f,.24f),color);
+                    left.localPosition = new Vector3(-.43f,1.3f,0); right.localPosition = new Vector3(.43f,1.3f,0);
+                    Part(left,"LeftArm",PrimitiveType.Cube,new Vector3(0,-.3f,0),new Vector3(.3f,.74f,.3f),color);
+                    Part(right,"RightArm",PrimitiveType.Cube,new Vector3(0,-.3f,0),new Vector3(.3f,.74f,.3f),color);
                     if (type == VisualArchetype.Player) {
                         var weapon=Child(right,"Weapon");
                         var rifle=Child(weapon,"RangedWeapon");

@@ -242,7 +242,8 @@ namespace AlmostDelivered.Tests.PlayMode
             Physics.SyncTransforms();
 
             Assert.That(missionPlayer.AimAndFire(Vector3.right * 3f, 0f, .01f), Is.True);
-            Assert.That(right.GetComponent<ActorHealth>().CurrentHealth, Is.EqualTo(66f));
+            Assert.That(right.GetComponent<ActorHealth>().CurrentHealth,
+                Is.EqualTo(100f - melee.EffectiveDamage).Within(.001f));
             Assert.That(forward.GetComponent<ActorHealth>().CurrentHealth, Is.EqualTo(100f));
             Assert.That(Vector3.Dot(wind.AttackDirection, Vector3.right), Is.GreaterThan(.999f));
             player.transform.forward = Vector3.back;

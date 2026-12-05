@@ -49,7 +49,7 @@ namespace AlmostDelivered.Frontend
         private static void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (scene.name != GameSceneFlow.DepartureHubScene &&
-                scene.name != GameSceneFlow.MissionPrototypeScene)
+                !MissionPlanetCatalog.IsMissionScene(scene.name))
             {
                 Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
                 return;

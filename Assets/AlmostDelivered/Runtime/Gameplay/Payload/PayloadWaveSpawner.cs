@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using AlmostDelivered.Combat;
+using AlmostDelivered.Frontend;
+using AlmostDelivered.Networking;
 using AlmostDelivered.Presentation;
 using UnityEngine;
 
@@ -50,9 +52,12 @@ namespace AlmostDelivered.Gameplay.Payload
         [SerializeField] private GameObject cargoSaboteurVisualPrefab;
         [SerializeField] private Transform[] spawnAnchors = Array.Empty<Transform>();
         [SerializeField] private int missionSeed;
+        [SerializeField] private int planetId = MissionPlanetCatalog.CivicWorld;
         [SerializeField, Min(1)] private int activeCap = 18;
         private float enemyHealthMultiplier = 1f;
         private MissionCommanderDirector commander;
+        private MissionMinimap minimap;
+        private Rect reinforcementBounds;
 
         private readonly Queue<PendingEnemy> pending = new Queue<PendingEnemy>();
         private readonly Dictionary<int, MissionMobController> living = new Dictionary<int, MissionMobController>();
@@ -84,13 +89,79 @@ namespace AlmostDelivered.Gameplay.Payload
         public int PendingCount => pending.Count;
         public int ActiveCap => activeCap;
         public float EnemyHealthMultiplier => enemyHealthMultiplier;
+        public int PlanetId => planetId;
         public IReadOnlyList<CommanderWaveDebugSnapshot> RecentCommanderWaves => commanderWaveHistory;
         public CommanderWaveDebugSnapshot LastCommanderWave => commanderWaveHistory.Count > 0
             ? commanderWaveHistory[commanderWaveHistory.Count - 1] : null;
 
         public MissionMobController FindEnemy(int id) => living.TryGetValue(id, out var enemy) ? enemy : null;
 
+        public NetworkEnemyState[] CaptureNetworkEnemies()
+        {
+            var result = new List<NetworkEnemyState>(living.Count);
+            foreach (var pair in living)
+            {
+                var enemy = pair.Value;
+                if (enemy == null || enemy.IsDefeated) continue;
+                var health = enemy.GetComponent<ActorHealth>();
+                if (health == null) continue;
+                result.Add(new NetworkEnemyState
+                {
+                    id = pair.Key,
+                    waveId = enemy.WaveId,
+                    archetype = (int)enemy.Definition.Archetype,
+                    position = enemy.transform.position,
+                    rotation = enemy.transform.rotation,
+                    health = health.CurrentHealth,
+                    maximumHealth = health.MaxHealth
+                });
+            }
+            return result.ToArray();
+        }
+
+        public void ApplyNetworkEnemies(NetworkEnemyState[] states)
+        {
+            if (!NetworkSession.IsClientOnly || states == null) return;
+            var present = new HashSet<int>();
+            foreach (var state in states)
+            {
+                if (!Enum.IsDefined(typeof(MissionMobArchetype), state.archetype) ||
+                    !present.Add(state.id)) continue;
+                if (!living.TryGetValue(state.id, out var enemy) || enemy == null)
+                {
+                    var definition = MissionMobDefinition.For((MissionMobArchetype)state.archetype);
+                    enemy = CreateEnemy(new PendingEnemy(state.waveId, state.id, definition,
+                        state.position, false, default, state.rotation * Vector3.forward));
+                    living[state.id] = enemy;
+                    enemy.enabled = false;
+                    var ranged = enemy.GetComponent<RangedAttackController>();
+                    if (ranged != null) ranged.enabled = false;
+                    var controller = enemy.GetComponent<CharacterController>();
+                    if (controller != null) controller.enabled = false;
+                    enemy.GetComponent<ActorHealth>()?.SetNetworkReplica(true);
+                }
+                enemy.transform.SetPositionAndRotation(state.position, state.rotation);
+                enemy.GetComponent<ActorHealth>()?.ApplyNetworkSnapshot(state.health, state.maximumHealth);
+            }
+
+            var removed = new List<int>();
+            foreach (var pair in living)
+                if (!present.Contains(pair.Key)) removed.Add(pair.Key);
+            foreach (var id in removed)
+            {
+                var enemy = living[id];
+                living.Remove(id);
+                if (enemy != null) Destroy(enemy.gameObject);
+            }
+        }
+
         public void SetCommander(MissionCommanderDirector director) => commander = director;
+
+        public void SetPlanet(int missionPlanetId)
+        {
+            planetId = MissionPlanetCatalog.IsValidId(missionPlanetId)
+                ? missionPlanetId : MissionPlanetCatalog.CivicWorld;
+        }
 
         public void SetEnemyHealthMultiplier(float multiplier)
         {
@@ -117,6 +188,20 @@ namespace AlmostDelivered.Gameplay.Payload
         public void ConfigureCargoTarget(Transform cargo)
         {
             cargoTarget = cargo;
+        }
+
+        public void ConfigureReinforcementVisibility(MissionMinimap map, Rect bounds)
+        {
+            minimap = map;
+            reinforcementBounds = bounds;
+        }
+
+        public bool TryResolveReinforcementPosition(Vector3 intended, int enemyId,
+            out Vector3 position)
+        {
+            if (minimap != null) return TryPlaceOutsideMinimap(intended, enemyId, out position);
+            position = intended;
+            return true;
         }
 
         public void RallyToExtraction(Transform site)
@@ -482,11 +567,55 @@ namespace AlmostDelivered.Gameplay.Payload
         {
             while (!shuttingDown && isActiveAndEnabled && gameObject.activeInHierarchy && living.Count < activeCap && pending.Count > 0)
             {
-                var next = pending.Dequeue();
+                var next = pending.Peek();
+                var relocated = next.Position;
+                if (!next.HasGuardPost && minimap != null &&
+                    !TryPlaceOutsideMinimap(next.Position, next.EnemyId, out relocated)) break;
+                pending.Dequeue();
+                if (!next.HasGuardPost && minimap != null)
+                    next = new PendingEnemy(next.WaveId, next.EnemyId, next.Definition,
+                        relocated, false, default, next.FacingDirection,
+                        next.AssaultExtraction, next.ExtractionTarget);
                 var controller = CreateEnemy(next);
                 living.Add(next.EnemyId, controller);
                 controller.Removed += HandleRemoved;
             }
+        }
+
+        private bool TryPlaceOutsideMinimap(Vector3 intended, int enemyId, out Vector3 position)
+        {
+            var view = minimap.CompactViewBounds;
+            var expanded = Rect.MinMaxRect(view.xMin - 3f, view.yMin - 3f,
+                view.xMax + 3f, view.yMax + 3f);
+            var point = new Vector2(intended.x, intended.z);
+            var safeWorld = Rect.MinMaxRect(reinforcementBounds.xMin + 2f,
+                reinforcementBounds.yMin + 2f, reinforcementBounds.xMax - 2f,
+                reinforcementBounds.yMax - 2f);
+            if (safeWorld.Contains(point) && !expanded.Contains(point))
+            {
+                position = intended;
+                return true;
+            }
+            var center = new Vector3(view.center.x, intended.y, view.center.y);
+            var direction = Vector3.ProjectOnPlane(intended - center, Vector3.up);
+            if (direction.sqrMagnitude < .01f)
+            {
+                var angle = Mathf.Abs(enemyId % 360) * Mathf.Deg2Rad;
+                direction = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+            }
+            direction.Normalize();
+            var radius = Mathf.Max(view.width, view.height) * .5f + 5f;
+            for (var index = 0; index < 24; index++)
+            {
+                var swing = index == 0 ? 0f : (index + 1) / 2 * 30f * (index % 2 == 0 ? -1f : 1f);
+                var candidate = center + Quaternion.Euler(0f, swing, 0f) * direction * radius;
+                var flat = new Vector2(candidate.x, candidate.z);
+                if (!safeWorld.Contains(flat) || expanded.Contains(flat)) continue;
+                position = candidate;
+                return true;
+            }
+            position = default;
+            return false;
         }
 
         private MissionMobController CreateEnemy(PendingEnemy pendingEnemy)
@@ -525,7 +654,12 @@ namespace AlmostDelivered.Gameplay.Payload
                 muzzle.SetParent(actor.transform, false);
                 muzzle.localPosition = new Vector3(0f, .65f, .8f);
                 if (pendingEnemy.Definition.Archetype == MissionMobArchetype.Ranged)
-                    rangedAttack.Configure(projectileTemplate, muzzle, 8f, 1.2f, 22f, 1f);
+                    rangedAttack.Configure(projectileTemplate, muzzle,
+                        planetId == MissionPlanetCatalog.QuarryWorld ? 10f :
+                            planetId == MissionPlanetCatalog.IcePortWorld ? 7f : 8f,
+                        planetId == MissionPlanetCatalog.QuarryWorld ? 1.55f :
+                            planetId == MissionPlanetCatalog.IcePortWorld ? .95f : 1.2f,
+                        planetId == MissionPlanetCatalog.IcePortWorld ? 25f : 22f, 1f);
                 else
                     rangedAttack.Configure(projectileTemplate, muzzle, 8f, 1f, 15f, 2.5f);
             }
@@ -533,6 +667,17 @@ namespace AlmostDelivered.Gameplay.Payload
             var controller = actor.AddComponent<MissionMobController>();
             controller.AssignIdentity(pendingEnemy.WaveId, pendingEnemy.EnemyId);
             var definition = pendingEnemy.Definition;
+            if (planetId == MissionPlanetCatalog.QuarryWorld)
+                definition = new MissionMobDefinition(definition.Archetype,
+                    definition.MaxHealth * 1.16f, definition.MoveSpeed * .96f,
+                    definition.ContactRange, definition.ContactDamage * 1.06f,
+                    definition.ContactCooldown, definition.StandOffRange);
+            else if (planetId == MissionPlanetCatalog.IcePortWorld &&
+                     definition.Archetype == MissionMobArchetype.Ranged)
+                definition = new MissionMobDefinition(definition.Archetype,
+                    definition.MaxHealth, definition.MoveSpeed, definition.ContactRange,
+                    definition.ContactDamage, definition.ContactCooldown,
+                    definition.StandOffRange + 1.5f);
             if (enemyHealthMultiplier != 1f && pendingEnemy.WaveId != RecoveryWaveId &&
                 pendingEnemy.WaveId != PreplacedSentryWaveId)
                 definition = new MissionMobDefinition(definition.Archetype,
@@ -565,6 +710,8 @@ namespace AlmostDelivered.Gameplay.Payload
                 visual.transform.localPosition = Vector3.zero;
                 visual.transform.localRotation = Quaternion.identity;
                 visual.GetComponent<ProceduralPoseAnimator>()?.BindMotionSource(actor.transform);
+                MissionPlanetEnemyStyle.Apply(visual.transform,
+                    pendingEnemy.Definition.Archetype, planetId);
                 if (pendingEnemy.Definition.Archetype == MissionMobArchetype.Ranged && rangedAttack != null)
                 {
                     var carbineMuzzle = visual.transform.Find(
@@ -577,6 +724,8 @@ namespace AlmostDelivered.Gameplay.Payload
                     }
                 }
             }
+
+            actor.AddComponent<EnemyHitFeedback>().Bind(pendingEnemy.Definition.Archetype);
 
             WorldHealthBar.Attach(actor, new Vector3(0f, 2.2f, 0f));
             return controller;

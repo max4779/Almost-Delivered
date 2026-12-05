@@ -35,6 +35,14 @@ namespace AlmostDelivered.Tests.PlayMode
             yield return LoadMission();
             var player = GameObject.Find("Player");
             var mission = Object.FindObjectOfType<PayloadMissionController>();
+            var escapeMenu = Object.FindObjectOfType<MissionPauseMenu>();
+            Assert.That(escapeMenu, Is.Not.Null);
+            escapeMenu.Open();
+            Assert.That(escapeMenu.IsOpen, Is.True);
+            Assert.That(GameObject.Find("Resume Mission"), Is.Not.Null);
+            Assert.That(GameObject.Find("Mission Settings"), Is.Not.Null);
+            Assert.That(GameObject.Find("Forfeit Mission"), Is.Not.Null);
+            escapeMenu.Close();
             mission.enabled = false;
             var controller = player.GetComponent<MissionPlayerController>();
             var follow = GameObject.Find("Main Camera").GetComponent<QuarterViewCamera>();
@@ -60,6 +68,100 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(hud.transform.Find("Player Health Bar").GetComponent<Image>().raycastTarget, Is.False);
             Assert.That(hud.GetComponent<GraphicRaycaster>().enabled, Is.True,
                 "Interactive relay choices still need the HUD raycaster.");
+        }
+
+        [UnityTest]
+        public IEnumerator NavigatorSpeaksAtStartAndPrioritizesWaveAndCargoWarnings()
+        {
+            yield return LoadMission();
+            var navigator = Object.FindObjectOfType<MissionNavigator>();
+            var panel = GameObject.Find("Mission HUD").transform.Find("Company Navigator");
+            Assert.That(navigator, Is.Not.Null);
+            Assert.That(panel, Is.Not.Null);
+            Assert.That(panel.GetComponent<Image>().raycastTarget, Is.False);
+            Assert.That(panel.Find("Navigator Subtitle").GetComponent<Text>().raycastTarget, Is.False);
+            Assert.That(Resources.Load<AudioClip>("Navigator/MissionStart"), Is.Not.Null);
+            Assert.That(Resources.Load<AudioClip>("Navigator/HeavyWave"), Is.Not.Null);
+            Assert.That(Resources.Load<AudioClip>("Navigator/CargoCritical"), Is.Not.Null);
+
+            yield return new WaitForSeconds(1f);
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("MissionStart"));
+            Assert.That(navigator.IsPlayingVoice, Is.True);
+            Assert.That(navigator.CurrentSubtitle, Does.Contain("분실 화물"));
+
+            var waves = Object.FindObjectOfType<PayloadWaveSpawner>();
+            waves.SpawnWave(77, 0, false);
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("HeavyWave"));
+            var cargo = Object.FindObjectOfType<CargoIntegrity>();
+            cargo.ApplyDamage(cargo.MaximumHealth * .7f);
+            yield return null;
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("CargoCritical"));
+            Assert.That(navigator.CurrentSubtitle, Does.Contain("수리"));
+        }
+
+        [UnityTest]
+        public IEnumerator NavigatorOffersNearbySideMissionWithoutMakingItMandatory()
+        {
+            yield return LoadMission();
+            var sides = Object.FindObjectOfType<SideMissionDirector>();
+            var navigator = Object.FindObjectOfType<MissionNavigator>();
+            var player = GameObject.Find("Player").transform;
+            var bonusIndex = -1;
+            for (var index = 0; index < sides.Count; index++)
+                if (sides.PlacementAt(index).kind == SideMissionKind.BonusCargo)
+                    bonusIndex = index;
+            Assert.That(bonusIndex, Is.GreaterThanOrEqualTo(0));
+
+            var controller = player.GetComponent<CharacterController>();
+            controller.enabled = false;
+            player.position = sides.PlacementAt(bonusIndex).position + Vector3.up;
+            controller.enabled = true;
+            Physics.SyncTransforms();
+            yield return null;
+
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("BonusNearby"));
+            Assert.That(navigator.CurrentSubtitle, Does.Contain("선택은 자유"));
+            Assert.That(sides.StateAt(bonusIndex), Is.EqualTo(SideMissionState.Available));
+        }
+
+        [UnityTest]
+        public IEnumerator NavigatorWarnsBeforeTeasingRepeatedCargoDamage()
+        {
+            yield return LoadMission();
+            var cargo = Object.FindObjectOfType<CargoIntegrity>();
+            var navigator = Object.FindObjectOfType<MissionNavigator>();
+            var dangerDamage = cargo.MaximumHealth * .7f;
+            for (var episode = 0; episode < 3; episode++)
+            {
+                if (episode > 0)
+                {
+                    cargo.Repair(cargo.MaximumHealth);
+                    yield return null;
+                }
+                cargo.ApplyDamage(dangerDamage);
+                yield return null;
+                if (episode == 0)
+                    Assert.That(navigator.CurrentCueId, Is.EqualTo("CargoCritical"));
+            }
+            yield return new WaitForSeconds(Resources.Load<AudioClip>("Navigator/CargoCritical").length + .7f);
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("CargoCriticalSarcasm"));
+            Assert.That(navigator.CurrentSubtitle, Does.Contain("고장 접수"));
+        }
+
+        [UnityTest]
+        public IEnumerator NavigatorWarnsBeforeTeasingRepeatedLowPlayerHealthHits()
+        {
+            yield return LoadMission();
+            var health = GameObject.Find("Player").GetComponent<ActorHealth>();
+            var navigator = Object.FindObjectOfType<MissionNavigator>();
+            health.ApplyDamage(health.MaxHealth * .7f);
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("PlayerCritical"));
+            health.ApplyDamage(health.MaxHealth * .05f);
+            health.ApplyDamage(health.MaxHealth * .05f);
+            health.SetInvulnerable(true);
+            yield return new WaitForSeconds(Resources.Load<AudioClip>("Navigator/PlayerCritical").length + .7f);
+            Assert.That(navigator.CurrentCueId, Is.EqualTo("PlayerCriticalSarcasm"));
+            Assert.That(navigator.CurrentSubtitle, Does.Contain("반품"));
         }
 
         [UnityTest]
@@ -182,7 +284,8 @@ namespace AlmostDelivered.Tests.PlayMode
             var minimap = Object.FindObjectOfType<MissionMinimap>();
             Assert.That(minimap, Is.Not.Null);
             minimap.Refresh();
-            Assert.That(minimap.transform.Find("Evacuation Site").gameObject.activeSelf, Is.True);
+            Assert.That(minimap.transform.Find("Evacuation Site").gameObject.activeSelf, Is.False);
+            Assert.That(minimap.MainObjectiveArrow.gameObject.activeSelf, Is.True);
 
             var player = GameObject.Find("Player");
             var controller = player.GetComponent<CharacterController>();
@@ -361,7 +464,8 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(minimap.CheckpointMarkerCount, Is.EqualTo(4));
             Assert.That(minimap.PlayerIcon, Is.Not.Null);
             Assert.That(minimap.PayloadIcon, Is.Not.Null);
-            Assert.That(minimap.PayloadIcon.gameObject.activeSelf, Is.True);
+            Assert.That(minimap.PayloadIcon.gameObject.activeSelf, Is.False);
+            Assert.That(minimap.MainObjectiveArrow.gameObject.activeSelf, Is.True);
             Assert.That(minimap.EnemyIconCount, Is.GreaterThanOrEqualTo(14));
             Assert.That(Object.FindObjectsOfType<MissionScoutController>(), Has.Length.EqualTo(3));
             Assert.That(minimap.EnemyIconCount, Is.EqualTo(waves.ActiveCount),
@@ -428,6 +532,14 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(mission.Snapshot.Phase, Is.EqualTo(PayloadMissionPhase.Escorting));
             Assert.That(waves.LivingEnemies, Is.Not.Empty);
             Assert.That(waves.LivingEnemies.All(enemy => enemy.EnemyId < 0), Is.True);
+            var compactView = minimap.CompactViewBounds;
+            var newAttackers = waves.LivingEnemies.Where(enemy =>
+                enemy.WaveId != PayloadWaveSpawner.PreplacedSentryWaveId &&
+                enemy.WaveId != PayloadWaveSpawner.SideCommanderWaveId).ToArray();
+            Assert.That(newAttackers, Is.Not.Empty);
+            Assert.That(newAttackers.All(enemy => !compactView.Contains(
+                new Vector2(enemy.transform.position.x, enemy.transform.position.z))), Is.True,
+                "New attackers must enter from beyond the saved scene's minimap view.");
             Assert.That(Object.FindObjectsOfType<PayloadRouteView>(true), Is.Empty);
             Assert.That(minimap.RouteSegmentCount, Is.GreaterThan(0));
 
@@ -653,6 +765,9 @@ namespace AlmostDelivered.Tests.PlayMode
             mission.Tick(0f, true);
             Assert.That(mission.Snapshot.Phase, Is.EqualTo(PayloadMissionPhase.Activating));
             Assert.That(activationView.IsVisible, Is.True);
+            Assert.That(activationView.GetComponent<AudioSource>().clip, Is.Not.Null);
+            Assert.That(activationView.GetComponent<AudioSource>().clip.length,
+                Is.GreaterThan(3f));
             Assert.That(activationView.Label.text, Does.Contain("0%"));
             Assert.That(mission.HasActivatedCargo, Is.False);
             Assert.That(waves.LivingEnemies.Count(enemy => enemy.WaveId == PayloadWaveSpawner.ActivationWaveId(0)), Is.Zero);

@@ -13,11 +13,21 @@ namespace AlmostDelivered.Editor.Frontend
         public const string GrasslandMapThemePath = "Assets/AlmostDelivered/Configs/MapThemes/Grassland.asset";
         public const string GrasslandEnvironmentThemePath =
             "Assets/AlmostDelivered/Configs/EnvironmentThemes/Grassland.asset";
+        public const string RedQuarryEnvironmentThemePath =
+            "Assets/AlmostDelivered/Configs/EnvironmentThemes/RedQuarry.asset";
+        public const string IcePortEnvironmentThemePath =
+            "Assets/AlmostDelivered/Configs/EnvironmentThemes/IcePort.asset";
         public const string MaterialRoot = "Assets/AlmostDelivered/Art/Materials/MapThemes/IndustrialDock";
         public const string MeshRoot = "Assets/AlmostDelivered/Art/Meshes/MapThemes/IndustrialDock";
         public const string PrefabRoot = "Assets/AlmostDelivered/Prefabs/MapThemes/IndustrialDock";
         public const string GrasslandMaterialRoot = "Assets/AlmostDelivered/Art/Materials/MapThemes/Grassland";
         public const string GrasslandPrefabRoot = "Assets/AlmostDelivered/Prefabs/MapThemes/Grassland";
+        public const string RedQuarryPrefabRoot = "Assets/AlmostDelivered/Prefabs/MapThemes/RedQuarry";
+        public const string IcePortPrefabRoot = "Assets/AlmostDelivered/Prefabs/MapThemes/IcePort";
+        private const string RedQuarryMaterialRoot = "Assets/AlmostDelivered/Art/Materials/MapThemes/RedQuarry";
+        private const string IcePortMaterialRoot = "Assets/AlmostDelivered/Art/Materials/MapThemes/IcePort";
+        private const string RedQuarryMapThemePath = "Assets/AlmostDelivered/Configs/MapThemes/RedQuarry.asset";
+        private const string IcePortMapThemePath = "Assets/AlmostDelivered/Configs/MapThemes/IcePort.asset";
 
         public static void CreateOrUpdateAll()
         {
@@ -36,6 +46,11 @@ namespace AlmostDelivered.Editor.Frontend
             Directory.CreateDirectory(GrasslandMaterialRoot);
             Directory.CreateDirectory(GrasslandPrefabRoot + "/Obstacles");
             Directory.CreateDirectory(GrasslandPrefabRoot + "/Foliage");
+            foreach (var root in new[] { RedQuarryPrefabRoot, IcePortPrefabRoot })
+                foreach (var folder in new[] { "Terrain", "Landscape", "Obstacles", "Foliage" })
+                    Directory.CreateDirectory(root + "/" + folder);
+            Directory.CreateDirectory(RedQuarryMaterialRoot);
+            Directory.CreateDirectory(IcePortMaterialRoot);
             Directory.CreateDirectory(Path.GetDirectoryName(ThemePath));
             Directory.CreateDirectory(Path.GetDirectoryName(GrasslandEnvironmentThemePath));
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -112,6 +127,7 @@ namespace AlmostDelivered.Editor.Frontend
             EditorUtility.SetDirty(theme);
             var grasslandMapTheme = CreateOrUpdateGrasslandMapTheme();
             CreateOrUpdateEnvironmentTheme(grasslandGround, earth, moss, grasslandMapTheme);
+            CreateOrUpdatePlanetThemes(shader);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         }
@@ -130,8 +146,169 @@ namespace AlmostDelivered.Editor.Frontend
                 AssetDatabase.CreateAsset(environmentTheme, GrasslandEnvironmentThemePath);
             }
 
-            environmentTheme.Configure("Grassland", ground, road, roadShoulder, mapTheme);
+            environmentTheme.Configure("녹지형 노동도시", ground, road, roadShoulder, mapTheme);
             EditorUtility.SetDirty(environmentTheme);
+        }
+
+        private static void CreateOrUpdatePlanetThemes(Shader shader)
+        {
+            var redGround = Material(RedQuarryMaterialRoot, "RedDust", shader,
+                new Color(.55f, .28f, .18f), .05f, 0f);
+            var redRoad = Material(RedQuarryMaterialRoot, "QuarryRoad", shader,
+                new Color(.31f, .31f, .29f), .09f, 0f);
+            var redShoulder = Material(RedQuarryMaterialRoot, "QuarryShoulder", shader,
+                new Color(.7f, .4f, .22f), .04f, 0f);
+            var ore = Material(RedQuarryMaterialRoot, "OreRock", shader,
+                new Color(.28f, .12f, .1f), .1f, .05f);
+            var redSteel = Material(RedQuarryMaterialRoot, "MiningSteel", shader,
+                new Color(.24f, .25f, .23f), .22f, .45f);
+            var redSignal = Material(RedQuarryMaterialRoot, "MiningSignal", shader,
+                new Color(.93f, .51f, .12f), .18f);
+
+            BuildHill(RedQuarryPrefabRoot, "Landscape/OreMesa",
+                SaveMesh("OreMesa", RadialHillMesh("OreMesa", 3.1f, 2.5f, 1.8f)), ore);
+            BuildHill(RedQuarryPrefabRoot, "Landscape/DustMound",
+                SaveMesh("DustMound", RadialHillMesh("DustMound", 2.5f, 2.2f, 1.1f)), redShoulder);
+            BuildPrefab(RedQuarryPrefabRoot, "Terrain/OreVein", root =>
+            {
+                Part(root, "Vein", PrimitiveType.Cube, new Vector3(0f, .018f, 0f),
+                    new Vector3(3.8f, .035f, .65f), ore, false, Quaternion.Euler(0f, 24f, 0f));
+                Part(root, "Vein Edge", PrimitiveType.Cube, new Vector3(0f, .035f, .4f),
+                    new Vector3(2.9f, .025f, .2f), redSignal, false, Quaternion.Euler(0f, 24f, 0f));
+            });
+            BuildPrefab(RedQuarryPrefabRoot, "Obstacles/OreBoulder", root =>
+            {
+                Part(root, "Main Ore", PrimitiveType.Sphere, new Vector3(0f, .9f, 0f),
+                    new Vector3(2.8f, 1.8f, 2.5f), ore, true);
+                Part(root, "Ore Chip", PrimitiveType.Sphere, new Vector3(1.05f, .42f, -.7f),
+                    new Vector3(.8f, .75f, .8f), redSignal, false);
+            });
+            BuildPrefab(RedQuarryPrefabRoot, "Obstacles/DrillWreck", root =>
+            {
+                Part(root, "Drill Hull", PrimitiveType.Cube, new Vector3(0f, .85f, 0f),
+                    new Vector3(3.2f, 1.7f, 2f), redSteel, true);
+                Part(root, "Drill Arm", PrimitiveType.Cylinder, new Vector3(.85f, 1.7f, .7f),
+                    new Vector3(.38f, 1.3f, .38f), ore, false, Quaternion.Euler(70f, 0f, 25f));
+                Part(root, "Work Light", PrimitiveType.Cube, new Vector3(-1.1f, 1.3f, 1.01f),
+                    new Vector3(.48f, .3f, .05f), redSignal, false);
+            });
+            BuildPrefab(RedQuarryPrefabRoot, "Obstacles/MineBarrier", root =>
+            {
+                Part(root, "Plate", PrimitiveType.Cube, new Vector3(0f, .7f, 0f),
+                    new Vector3(3.7f, 1.4f, .6f), redSteel, true);
+                for (var x = -1f; x <= 1f; x += 1f)
+                    Part(root, "Warning Stripe", PrimitiveType.Cube, new Vector3(x, .78f, -.32f),
+                        new Vector3(.22f, 1f, .03f), redSignal, false);
+            });
+            BuildPrefab(RedQuarryPrefabRoot, "Foliage/DryScrub", root =>
+            {
+                for (var x = -1; x <= 1; x++)
+                    Part(root, "Scrub", PrimitiveType.Cylinder, new Vector3(x * .34f, .28f, x * .16f),
+                        new Vector3(.06f, .55f, .06f), redShoulder, false,
+                        Quaternion.Euler(0f, 0f, x * 27f));
+            });
+            var redMap = CreateOrUpdateMapTheme(RedQuarryMapThemePath,
+                new[] { Piece(RedQuarryPrefabRoot, "Terrain/OreVein", new Vector2(4f, 1.3f)) },
+                new[] { Piece(RedQuarryPrefabRoot, "Landscape/OreMesa", new Vector2(6.6f, 5.5f)),
+                    Piece(RedQuarryPrefabRoot, "Landscape/DustMound", new Vector2(5.3f, 4.6f)) },
+                new[] { Piece(RedQuarryPrefabRoot, "Obstacles/OreBoulder", new Vector2(3.2f, 3f)),
+                    Piece(RedQuarryPrefabRoot, "Obstacles/DrillWreck", new Vector2(3.7f, 2.5f)),
+                    Piece(RedQuarryPrefabRoot, "Obstacles/MineBarrier", new Vector2(4f, 1.2f)) },
+                new[] { Piece(RedQuarryPrefabRoot, "Foliage/DryScrub", new Vector2(1.5f, 1.5f)) });
+            CreateOrUpdateEnvironmentTheme(RedQuarryEnvironmentThemePath,
+                "붉은 채굴지", redGround, redRoad, redShoulder, redMap);
+
+            var snow = Material(IcePortMaterialRoot, "SnowField", shader,
+                new Color(.7f, .74f, .76f), .12f, 0f);
+            var iceRoad = Material(IcePortMaterialRoot, "PortRoad", shader,
+                new Color(.21f, .32f, .38f), .25f, .1f);
+            var iceShoulder = Material(IcePortMaterialRoot, "FrozenShoulder", shader,
+                new Color(.43f, .57f, .63f), .12f, 0f);
+            var ice = Material(IcePortMaterialRoot, "GlacierIce", shader,
+                new Color(.47f, .75f, .85f), .5f, .02f);
+            var portSteel = Material(IcePortMaterialRoot, "PortSteel", shader,
+                new Color(.13f, .24f, .3f), .34f, .5f);
+            var portLight = Material(IcePortMaterialRoot, "PortLight", shader,
+                new Color(.27f, .89f, .95f), .35f, .15f);
+            BuildHill(IcePortPrefabRoot, "Landscape/SnowDrift",
+                SaveMesh("SnowDrift", RadialHillMesh("SnowDrift", 3.3f, 2.6f, 1.3f)), snow);
+            BuildHill(IcePortPrefabRoot, "Landscape/IceRidge",
+                SaveMesh("IceRidge", RadialHillMesh("IceRidge", 2.8f, 2f, 1.75f)), ice);
+            BuildPrefab(IcePortPrefabRoot, "Terrain/FrostCrack", root =>
+            {
+                Part(root, "Crack", PrimitiveType.Cube, new Vector3(0f, .018f, 0f),
+                    new Vector3(3.2f, .03f, .15f), iceRoad, false, Quaternion.Euler(0f, -31f, 0f));
+                Part(root, "Branch", PrimitiveType.Cube, new Vector3(.7f, .02f, .45f),
+                    new Vector3(1.2f, .03f, .12f), iceRoad, false, Quaternion.Euler(0f, 24f, 0f));
+            });
+            BuildPrefab(IcePortPrefabRoot, "Obstacles/IceSpire", root =>
+            {
+                Part(root, "Spire Base", PrimitiveType.Cylinder, new Vector3(0f, .75f, 0f),
+                    new Vector3(1.7f, 1.5f, 1.7f), ice, true);
+                Part(root, "Spire Tip", PrimitiveType.Cylinder, new Vector3(0f, 1.95f, 0f),
+                    new Vector3(.9f, 1.2f, .9f), snow, false);
+            });
+            BuildPrefab(IcePortPrefabRoot, "Obstacles/SealedContainer", root =>
+            {
+                Part(root, "Container", PrimitiveType.Cube, new Vector3(0f, 1.05f, 0f),
+                    new Vector3(3.8f, 2.1f, 2.3f), portSteel, true);
+                for (var x = -1.3f; x <= 1.3f; x += 1.3f)
+                    Part(root, "Seal", PrimitiveType.Cube, new Vector3(x, 1.1f, -1.17f),
+                        new Vector3(.1f, 1.6f, .05f), portLight, false);
+            });
+            BuildPrefab(IcePortPrefabRoot, "Obstacles/HeatPipe", root =>
+            {
+                for (var z = -1; z <= 1; z++)
+                    Part(root, "Pipe", PrimitiveType.Cylinder, new Vector3(0f, .8f, z * .65f),
+                        new Vector3(.38f, 3.4f, .38f), portSteel, true,
+                        Quaternion.Euler(0f, 0f, 90f));
+                Part(root, "Heat Band", PrimitiveType.Cube, new Vector3(0f, .8f, 0f),
+                    new Vector3(.15f, 1.2f, 2.5f), portLight, false);
+            });
+            BuildPrefab(IcePortPrefabRoot, "Foliage/SnowClump", root =>
+            {
+                Part(root, "Snow", PrimitiveType.Sphere, new Vector3(0f, .13f, 0f),
+                    new Vector3(1.5f, .26f, 1.1f), snow, false);
+                Part(root, "Ice", PrimitiveType.Sphere, new Vector3(.52f, .12f, .2f),
+                    new Vector3(.55f, .24f, .5f), ice, false);
+            });
+            var iceMap = CreateOrUpdateMapTheme(IcePortMapThemePath,
+                new[] { Piece(IcePortPrefabRoot, "Terrain/FrostCrack", new Vector2(3.6f, 2f)) },
+                new[] { Piece(IcePortPrefabRoot, "Landscape/SnowDrift", new Vector2(7f, 5.6f)),
+                    Piece(IcePortPrefabRoot, "Landscape/IceRidge", new Vector2(6f, 4.4f)) },
+                new[] { Piece(IcePortPrefabRoot, "Obstacles/IceSpire", new Vector2(2.5f, 2.5f)),
+                    Piece(IcePortPrefabRoot, "Obstacles/SealedContainer", new Vector2(4.3f, 2.8f)),
+                    Piece(IcePortPrefabRoot, "Obstacles/HeatPipe", new Vector2(3.7f, 2.8f)) },
+                new[] { Piece(IcePortPrefabRoot, "Foliage/SnowClump", new Vector2(1.8f, 1.5f)) });
+            CreateOrUpdateEnvironmentTheme(IcePortEnvironmentThemePath,
+                "빙설 물류항", snow, iceRoad, iceShoulder, iceMap);
+        }
+
+        private static MissionMapTheme CreateOrUpdateMapTheme(string path, MissionMapPiece[] terrain,
+            MissionMapPiece[] traversable, MissionMapPiece[] obstacles, MissionMapPiece[] foliage)
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<MissionMapTheme>(path);
+            if (theme == null)
+            {
+                theme = ScriptableObject.CreateInstance<MissionMapTheme>();
+                AssetDatabase.CreateAsset(theme, path);
+            }
+            theme.Configure(terrain, traversable, obstacles, foliage);
+            EditorUtility.SetDirty(theme);
+            return theme;
+        }
+
+        private static void CreateOrUpdateEnvironmentTheme(string path, string displayName,
+            Material ground, Material road, Material shoulder, MissionMapTheme mapTheme)
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<MissionEnvironmentTheme>(path);
+            if (theme == null)
+            {
+                theme = ScriptableObject.CreateInstance<MissionEnvironmentTheme>();
+                AssetDatabase.CreateAsset(theme, path);
+            }
+            theme.Configure(displayName, ground, road, shoulder, mapTheme);
+            EditorUtility.SetDirty(theme);
         }
 
         private static MissionMapTheme CreateOrUpdateGrasslandMapTheme()
@@ -385,7 +562,12 @@ namespace AlmostDelivered.Editor.Frontend
 
         private static void BuildHill(string relativePath, Mesh mesh, Material material)
         {
-            BuildPrefab(relativePath, root =>
+            BuildHill(PrefabRoot, relativePath, mesh, material);
+        }
+
+        private static void BuildHill(string prefabRoot, string relativePath, Mesh mesh, Material material)
+        {
+            BuildPrefab(prefabRoot, relativePath, root =>
             {
                 root.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
                 root.gameObject.AddComponent<MeshRenderer>().sharedMaterial = material;

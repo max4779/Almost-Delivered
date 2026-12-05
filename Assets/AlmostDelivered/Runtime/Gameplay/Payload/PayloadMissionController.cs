@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using AlmostDelivered.Combat;
 using AlmostDelivered.Frontend;
 using AlmostDelivered.MapGeneration;
+using AlmostDelivered.Networking;
 using UnityEngine;
 
 namespace AlmostDelivered.Gameplay.Payload
@@ -51,10 +52,15 @@ namespace AlmostDelivered.Gameplay.Payload
         private int activationWaveMask;
         private bool cargoActivated;
         private bool relayChoicePending;
+        private bool relaySimulationPaused;
+        private int relayChoiceRound;
+        private int queuedPartyChoiceRound;
+        private string queuedPartyChoiceId;
         private string activeRouteOptionId;
         private float shockPulseCooldown;
         private int cargoDestructionCount;
         private bool wasCargoBroken;
+        private bool deliveryInsuranceUsed;
         private Vector3 evacuationTarget;
         private float evacuationRemaining;
         private float evacuationWaveCooldown;
@@ -63,10 +69,16 @@ namespace AlmostDelivered.Gameplay.Payload
         private Transform evacuationRallyTarget;
 
         public bool IsAuthority => authority;
+        public void SetNetworkAuthority(bool isAuthority)
+        {
+            authority = isAuthority;
+            if (stateMachine != null) Initialize();
+        }
         public PayloadRoutePlan RoutePlan { get; private set; }
         public PayloadMissionSnapshot Snapshot => snapshot;
         public bool HasPendingEscortEncounter => pendingEscortEncounter.HasValue;
         public bool IsRelayChoicePending => relayChoicePending;
+        public int RelayChoiceRound => relayChoiceRound;
         public string ActiveRouteOptionId => activeRouteOptionId;
         public RelayRouteOptionDefinition ActiveRouteOption => FindRouteOption(activeRouteOptionId);
         public IReadOnlyList<RelayRouteOptionDefinition> RouteOptions =>
@@ -77,6 +89,7 @@ namespace AlmostDelivered.Gameplay.Payload
         public float CargoActivationDuration => configuredCargoActivationDuration;
         public int PreplacedSentryCount => configuredPreplacedSentryCount;
         public CargoIntegrity CargoHealth => cargoIntegrity;
+        public Transform CargoTransform => payloadTransform;
         public float CargoInteractionRadius => escortRadius;
         public float FuelCapacitySeconds => fuelCapacitySeconds;
         public float StartingFuelSeconds => startingFuelSeconds;
@@ -168,6 +181,9 @@ namespace AlmostDelivered.Gameplay.Payload
             configuredBounds = missionBounds;
             playerTransform = player;
             payloadTransform = payload;
+            var cargoVisual = payload != null ? payload.Find("VisualRoot") : null;
+            if (cargoVisual != null)
+                cargoVisual.localScale = new Vector3(1.18f, 1f, 1.1f);
             cargoIntegrity = payload != null ? payload.GetComponent<CargoIntegrity>() : null;
             configuredMapGenerator = mapGenerator;
             waveSpawner = waves;
@@ -214,6 +230,7 @@ namespace AlmostDelivered.Gameplay.Payload
 
         private void Initialize()
         {
+            ReleaseRelayPause();
             if (cargoIntegrity != null) cargoIntegrity.Changed -= HandleCargoHealthChanged;
             if (cargoIntegrity == null && payloadTransform != null)
                 cargoIntegrity = payloadTransform.GetComponent<CargoIntegrity>();
@@ -242,8 +259,12 @@ namespace AlmostDelivered.Gameplay.Payload
             activationWaveMask = 0;
             cargoActivated = !requiresCargoRecovery;
             relayChoicePending = false;
+            relayChoiceRound = 0;
+            queuedPartyChoiceRound = 0;
+            queuedPartyChoiceId = null;
             activeRouteOptionId = null;
             shockPulseCooldown = 0f;
+            deliveryInsuranceUsed = false;
             if (payloadTransform != null)
             {
                 payloadTransform.position = RoutePlan.Points[0];
@@ -314,11 +335,35 @@ namespace AlmostDelivered.Gameplay.Payload
 
         private void Update()
         {
-            Tick(Time.deltaTime, Input.GetKey(KeyCode.E));
+            Tick(Time.deltaTime, (MissionPauseMenu.Instance == null || !MissionPauseMenu.Instance.IsOpen) &&
+                Input.GetKey(KeyCode.E));
+        }
+
+        private void OnEnable() => SyncRelayPause();
+
+        private void OnDisable() => ReleaseRelayPause();
+
+        private void SyncRelayPause()
+        {
+            if (!Application.isPlaying) return;
+            if (relayChoicePending && !relaySimulationPaused)
+            {
+                MissionSimulationPause.Acquire(this);
+                relaySimulationPaused = true;
+            }
+            else if (!relayChoicePending) ReleaseRelayPause();
+        }
+
+        private void ReleaseRelayPause()
+        {
+            if (!relaySimulationPaused) return;
+            MissionSimulationPause.Release(this);
+            relaySimulationPaused = false;
         }
 
         private void OnDestroy()
         {
+            ReleaseRelayPause();
             if (cargoIntegrity != null) cargoIntegrity.Changed -= HandleCargoHealthChanged;
             if (stateMachine != null)
             {
@@ -364,6 +409,9 @@ namespace AlmostDelivered.Gameplay.Payload
 
             presenceSensor.Sample(payloadTransform.position, escortRadius, out var players, out var enemies);
             var canInteract = CanInteractWithCargo;
+            var remoteInteracting = NetworkSession.IsConnected &&
+                NetworkPlayerAvatar.IsRemoteInteractingNear(payloadTransform.position, escortRadius);
+            var interactionHeld = activationInputHeld && canInteract || remoteInteracting;
             if (canInteract) players = Mathf.Max(players, 1);
             var previousPhase = snapshot.Phase;
             if (relayChoicePending)
@@ -372,7 +420,7 @@ namespace AlmostDelivered.Gameplay.Payload
                 PublishSnapshot(previousPhase);
                 return;
             }
-            if (cargoIntegrity != null && activationInputHeld && canInteract &&
+            if (cargoIntegrity != null && interactionHeld &&
                 previousPhase != PayloadMissionPhase.Recovering && previousPhase != PayloadMissionPhase.Activating &&
                 previousPhase != PayloadMissionPhase.Deploying && previousPhase != PayloadMissionPhase.Completed)
                 cargoIntegrity.Repair(cargoRepairPerSecond * deltaTime *
@@ -382,7 +430,7 @@ namespace AlmostDelivered.Gameplay.Payload
                 Mathf.Max(.01f, ActiveRouteOption != null ? ActiveRouteOption.escortSpeedMultiplier : 1f) *
                 HighestNearbyEscortMultiplier());
 
-            stateMachine.Tick(deltaTime, players, enemies, activationInputHeld && canInteract,
+            stateMachine.Tick(deltaTime, players, enemies, interactionHeld,
                 cargoIntegrity != null && cargoIntegrity.IsBroken);
             var currentState = stateMachine.Snapshot;
             BeginRelayChoiceIfNeeded(previousPhase, currentState.Phase);
@@ -401,14 +449,17 @@ namespace AlmostDelivered.Gameplay.Payload
             var previous = snapshot.Phase;
             stateMachine.Tick(deltaTime, 0, 0);
             var playerHealth = playerTransform.GetComponent<ActorHealth>();
-            if (playerHealth != null && playerHealth.IsDead)
+            if (playerHealth != null && playerHealth.IsDead &&
+                !(NetworkSession.IsConnected && NetworkPlayerAvatar.HasLivingRemote()))
             {
                 stateMachine.Fail();
                 PublishSnapshot(previous);
                 return;
             }
             if (stateMachine.Snapshot.Phase == PayloadMissionPhase.EvacuationTravel &&
-                activationInputHeld && CanActivateEvacuationSignal)
+                (activationInputHeld && CanActivateEvacuationSignal ||
+                 NetworkSession.IsConnected && NetworkPlayerAvatar.IsRemoteInteractingNear(
+                     evacuationTarget, evacuationArrivalRadius)))
             {
                 stateMachine.BeginEvacuationDefense();
                 evacuationRemaining = evacuationDefenseSeconds;
@@ -425,7 +476,9 @@ namespace AlmostDelivered.Gameplay.Payload
                     evacuationWaveCooldown = evacuationWaveInterval;
                 }
                 evacuationRemaining = Mathf.Max(0f, evacuationRemaining - deltaTime);
-                if (evacuationRemaining <= 0f && IsPlayerInEvacuationHoldArea &&
+                if (evacuationRemaining <= 0f &&
+                    (IsPlayerInEvacuationHoldArea || NetworkSession.IsConnected &&
+                     NetworkPlayerAvatar.IsLivingRemoteNear(evacuationTarget, evacuationHoldRadius)) &&
                     stateMachine.CompleteEvacuation())
                     evacuationReturnRemaining = evacuationReturnDelay;
             }
@@ -442,13 +495,50 @@ namespace AlmostDelivered.Gameplay.Payload
                 RouteOptionRequested?.Invoke(option.id);
                 return false;
             }
+            if (NetworkSession.IsConnected && NetworkSession.Instance.PartySize > 1)
+                return NetworkSession.Instance.SubmitRelayChoice(relayChoiceRound, option.id);
+            ApplyRelayOption(option);
+            return true;
+        }
+
+        public void ApplyPartyRelayChoice(int round, string optionId)
+        {
+            if (round < relayChoiceRound) return;
+            if (round > relayChoiceRound || !relayChoicePending)
+            {
+                queuedPartyChoiceRound = round;
+                queuedPartyChoiceId = optionId;
+                return;
+            }
+            var option = FindRouteOption(optionId);
+            if (option != null) ApplyRelayOption(option);
+        }
+
+        public void OpenPartyRelayChoice(int round)
+        {
+            if (!relayChoicesEnabled || stateMachine == null || round <= relayChoiceRound) return;
+            relayChoiceRound = round;
+            relayChoicePending = true;
+            activeRouteOptionId = null;
+            stateMachine.SetEscortSpeedMultiplier(1f);
+            waveSpawner?.SetEnemyHealthMultiplier(1f);
+            SyncRelayPause();
+            PublishSnapshot(snapshot.Phase);
+            if (queuedPartyChoiceRound != round) return;
+            var queued = FindRouteOption(queuedPartyChoiceId);
+            queuedPartyChoiceId = null;
+            if (queued != null) ApplyRelayOption(queued);
+        }
+
+        private void ApplyRelayOption(RelayRouteOptionDefinition option)
+        {
             activeRouteOptionId = option.id;
             relayChoicePending = false;
+            SyncRelayPause();
             shockPulseCooldown = Mathf.Max(.1f, option.pulseInterval);
             stateMachine.SetEscortSpeedMultiplier(Mathf.Max(.01f, option.escortSpeedMultiplier));
             waveSpawner?.SetEnemyHealthMultiplier(Mathf.Max(.01f, option.enemyHealthMultiplier));
             PublishSnapshot(snapshot.Phase);
-            return true;
         }
 
         public float AddFuel(float seconds)
@@ -468,9 +558,14 @@ namespace AlmostDelivered.Gameplay.Payload
 
             var previousPhase = snapshot.Phase;
             snapshot = value;
+            cargoActivated = !requiresCargoRecovery ||
+                value.Phase != PayloadMissionPhase.Deploying &&
+                value.Phase != PayloadMissionPhase.Recovering &&
+                value.Phase != PayloadMissionPhase.Activating;
             cargoDestructionCount = Mathf.Clamp(value.CargoDestructions, 0, 3);
             wasCargoBroken = value.IsCargoBroken;
             relayChoicePending = value.IsRelayChoicePending;
+            SyncRelayPause();
             activeRouteOptionId = value.ActiveRouteOptionId;
             evacuationTarget = value.EvacuationTarget;
             evacuationRemaining = value.EvacuationSecondsRemaining;
@@ -728,12 +823,23 @@ namespace AlmostDelivered.Gameplay.Payload
         private void BeginRelayChoiceIfNeeded(PayloadMissionPhase previous, PayloadMissionPhase current)
         {
             if (!relayChoicesEnabled || previous != PayloadMissionPhase.CheckpointDefense ||
-                current != PayloadMissionPhase.Escorting || relayChoicePending)
+                current != PayloadMissionPhase.Escorting || relayChoicePending ||
+                NetworkSession.IsClientOnly)
                 return;
             relayChoicePending = true;
+            SyncRelayPause();
+            relayChoiceRound++;
             activeRouteOptionId = null;
             stateMachine.SetEscortSpeedMultiplier(1f);
             waveSpawner?.SetEnemyHealthMultiplier(1f);
+            if (NetworkSession.IsConnected && NetworkSession.Instance.PartySize > 1)
+                NetworkSession.Instance.BroadcastRelayChoiceStarted(relayChoiceRound);
+            if (queuedPartyChoiceRound == relayChoiceRound)
+            {
+                var queued = FindRouteOption(queuedPartyChoiceId);
+                queuedPartyChoiceId = null;
+                if (queued != null) ApplyRelayOption(queued);
+            }
         }
 
         private void TickRoutePattern(float deltaTime)
@@ -773,11 +879,21 @@ namespace AlmostDelivered.Gameplay.Payload
                 stateMachine.Snapshot.Phase != PayloadMissionPhase.Completed &&
                 stateMachine.Snapshot.Phase != PayloadMissionPhase.Failed)
             {
+                if (!deliveryInsuranceUsed)
+                    foreach (var profile in escortProfiles)
+                    {
+                        if (profile == null || !profile.HasMilestone(20)) continue;
+                        deliveryInsuranceUsed = true;
+                        wasCargoBroken = true;
+                        cargoIntegrity.Repair(maximum);
+                        return;
+                    }
                 cargoDestructionCount = Mathf.Min(3, cargoDestructionCount + 1);
                 if (cargoDestructionCount >= 3)
                 {
                     stateMachine.BeginEvacuation();
                     relayChoicePending = false;
+                    SyncRelayPause();
                     pendingEscortEncounter = null;
                 }
                 else

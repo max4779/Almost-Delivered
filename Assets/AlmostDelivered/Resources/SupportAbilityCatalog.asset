@@ -16,7 +16,7 @@ MonoBehaviour:
   - id: support.turret
     displayName: 자동포탑
     effect: 0
-    cost: 15
+    cost: 10
     cooldown: 20
     duration: 25
     power: 9
@@ -29,3 +29,11 @@ MonoBehaviour:
     duration: 12
     power: 45
     key: 50
+  - id: support.cargo_shield
+    displayName: 화물 방어막
+    effect: 2
+    cost: 10
+    cooldown: 0
+    duration: 0
+    power: 80
+    key: 0

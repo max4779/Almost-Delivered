@@ -26,6 +26,52 @@ namespace AlmostDelivered.Editor.Frontend
         private const string FontPath = "Assets/AlmostDelivered/Art/Fonts/NotoSansCJKkr-Regular.otf";
         private const string MaterialRoot = "Assets/AlmostDelivered/Art/Materials/Frontend";
         private const string WeaponAudioRoot = "Assets/AlmostDelivered/Art/Audio/Weapons";
+        private static MissionPlanet activePlanet = MissionPlanetCatalog.ById(MissionPlanetCatalog.CivicWorld);
+        private static int ActiveSeed => activePlanet.Seed;
+
+        [MenuItem("Almost Delivered/Frontend/Add mission navigator to saved scene")]
+        public static void PatchMissionNavigatorFromCommandLine()
+        {
+            try
+            {
+                var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                var canvas = GameObject.Find("Mission HUD")?.transform;
+                var mission = UnityEngine.Object.FindObjectOfType<PayloadMissionController>();
+                var waves = UnityEngine.Object.FindObjectOfType<PayloadWaveSpawner>();
+                var sides = UnityEngine.Object.FindObjectOfType<SideMissionDirector>();
+                var player = GameObject.Find("Player")?.transform;
+                if (canvas == null || mission == null || waves == null || sides == null || player == null)
+                    throw new InvalidOperationException("Saved mission is missing a navigator dependency.");
+                BuildNavigator(canvas, mission, waves, sides, player);
+                EditorSceneManager.SaveScene(scene);
+                Debug.Log("MISSION_NAVIGATOR_UPDATED");
+                if (Application.isBatchMode) EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                else throw;
+            }
+        }
+
+        [MenuItem("Almost Delivered/Frontend/Update mission minimap and boundary")]
+        public static void PatchMissionBoundaryFromCommandLine()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var generator = UnityEngine.Object.FindObjectOfType<MissionMapGenerator>();
+            var floor = GameObject.Find("Mission Floor")?.GetComponent<Renderer>();
+            if (generator == null || floor == null)
+                throw new InvalidOperationException("Mission map generator or floor is missing.");
+            generator.ConfigureOuterBoundary(MissionBounds, floor);
+            var visual = generator.VisualBoundary;
+            var size = floor.transform.localScale;
+            floor.transform.localScale = new Vector3(visual.width, size.y, visual.height);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log("MISSION_MINIMAP_BOUNDARY_UPDATED");
+            if (Application.isBatchMode) EditorApplication.Exit(0);
+        }
 
         [MenuItem("Almost Delivered/Frontend/Refresh mission cargo HUD")]
         public static void RefreshCargoHudOnly()
@@ -78,15 +124,47 @@ namespace AlmostDelivered.Editor.Frontend
             Directory.CreateDirectory(MaterialRoot);
             MissionMapAssetFactory.CreateOrUpdateAll();
             LowPolyAssetFactory.CreateOrUpdateAll();
+            foreach (var planet in MissionPlanetCatalog.All)
+                BuildPlanetMission(planet);
+            FrontendSceneBuilder.RegisterBuildSettings();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        [MenuItem("Almost Delivered/Frontend/Build three planet missions")]
+        public static void BuildPlanetMissionsFromCommandLine()
+        {
+            try
+            {
+                BuildOrUpdate();
+                Debug.Log("THREE_PLANET_MISSIONS_BUILT");
+                if (Application.isBatchMode) EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                else throw;
+            }
+        }
+
+        private static void BuildPlanetMission(MissionPlanet planet)
+        {
+            activePlanet = planet;
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var root = new GameObject("Mission Prototype");
-            var route = PayloadRoutePlanner.Generate(MissionSeed, MissionBounds, 5, RouteCorridorWidth);
-            var sideMissionPlan = SideMissionPlanner.Generate(MissionSeed, MissionBounds, route);
-            var fuelDepotPlan = FuelDepotPlanner.Generate(MissionSeed, MissionBounds, route, 8);
+            var route = PayloadRoutePlanner.Generate(ActiveSeed, MissionBounds, 5, RouteCorridorWidth);
+            var sideMissionPlan = SideMissionPlanner.Generate(ActiveSeed, MissionBounds, route);
+            var fuelDepotPlan = FuelDepotPlanner.Generate(ActiveSeed, MissionBounds, route, 8);
+            var themePath = planet.Id == MissionPlanetCatalog.QuarryWorld
+                ? MissionMapAssetFactory.RedQuarryEnvironmentThemePath
+                : planet.Id == MissionPlanetCatalog.IcePortWorld
+                    ? MissionMapAssetFactory.IcePortEnvironmentThemePath
+                    : MissionMapAssetFactory.GrasslandEnvironmentThemePath;
             var environmentTheme = AssetDatabase.LoadAssetAtPath<MissionEnvironmentTheme>(
-                MissionMapAssetFactory.GrasslandEnvironmentThemePath);
+                themePath);
             if (environmentTheme == null)
-                throw new InvalidOperationException("Missing grassland environment theme.");
+                throw new InvalidOperationException("Missing environment theme: " + themePath);
 
             var groundRenderer = BuildArena(root.transform, environmentTheme);
             var road = BuildPayloadRoad(root.transform, route, environmentTheme);
@@ -97,6 +175,7 @@ namespace AlmostDelivered.Editor.Frontend
             var payload = BuildPayload(root.transform, route.Points[0]);
             var mapGenerator = BuildMapGenerator(root.transform, environmentTheme.MapTheme,
                 recoveryDropPosition, sideMissionPlan, fuelDepotPlan);
+            mapGenerator.ConfigureOuterBoundary(MissionBounds, groundRenderer);
             root.AddComponent<MissionEnvironmentThemeApplier>().Configure(
                 environmentTheme,
                 groundRenderer,
@@ -110,7 +189,7 @@ namespace AlmostDelivered.Editor.Frontend
             var mission = controllerObject.AddComponent<PayloadMissionController>();
             mission.Configure(
                 true,
-                MissionSeed,
+                ActiveSeed,
                 MissionBounds,
                 player.transform,
                 payload.transform,
@@ -140,22 +219,25 @@ namespace AlmostDelivered.Editor.Frontend
                 mapGenerator, player.GetComponent<ObservableActor>(), environmentTheme);
 
             BuildCamera(player.transform);
-            BuildLighting(root.transform);
+            BuildLighting(root.transform, planet);
             BuildHud(player.GetComponent<ActorHealth>(), player.transform, payload.transform,
                 mission, waveSpawner, route, sideMissions, fuelDepots, commanderNetwork);
 
-            EditorSceneManager.SaveScene(scene, ScenePath);
-            Debug.Log("MISSION_PROTOTYPE_BUILT " + ScenePath);
+            var scenePath = "Assets/AlmostDelivered/Scenes/" + planet.SceneName + ".unity";
+            EditorSceneManager.SaveScene(scene, scenePath);
+            Debug.Log("PLANET_MISSION_BUILT " + scenePath);
         }
 
         private static Renderer BuildArena(Transform parent, MissionEnvironmentTheme environmentTheme)
         {
             var dark = Material("Dark");
+            var visualBounds = MissionMapGenerator.ExpandBounds(MissionBounds,
+                MissionMapGenerator.OuterBoundaryMargin);
             var floor = Cube(
                 "Mission Floor",
                 parent,
                 new Vector3(MissionBounds.center.x, -.5f, MissionBounds.center.y),
-                new Vector3(MissionBounds.width, 1f, MissionBounds.height),
+                new Vector3(visualBounds.width, 1f, visualBounds.height),
                 environmentTheme.GroundMaterial);
             Cube("North Boundary", parent, new Vector3(MissionBounds.center.x, 1f, MissionBounds.yMax), new Vector3(MissionBounds.width, 2f, .6f), dark);
             Cube("South Boundary", parent, new Vector3(MissionBounds.center.x, 1f, MissionBounds.yMin), new Vector3(MissionBounds.width, 2f, .6f), dark);
@@ -171,16 +253,18 @@ namespace AlmostDelivered.Editor.Frontend
         {
             var roadObject = new GameObject("Payload Road", typeof(MeshFilter), typeof(MeshRenderer), typeof(PayloadRoadView));
             roadObject.transform.SetParent(parent, false);
-            var grass = AssetDatabase.LoadAssetAtPath<GameObject>($"{MissionMapAssetFactory.PrefabRoot}/Foliage/GrassPatch.prefab");
-            var tallGrass = AssetDatabase.LoadAssetAtPath<GameObject>($"{MissionMapAssetFactory.PrefabRoot}/Foliage/TallGrass.prefab");
+            var foliage = new List<GameObject>();
+            if (environmentTheme.MapTheme != null)
+                foreach (var piece in environmentTheme.MapTheme.Foliage)
+                    if (piece != null && piece.Prefab != null) foliage.Add(piece.Prefab);
             var road = roadObject.GetComponent<PayloadRoadView>();
             road.Configure(
                 route,
-                MissionSeed,
+                ActiveSeed,
                 RoadWidth,
                 environmentTheme.RoadMaterial,
                 environmentTheme.RoadShoulderMaterial,
-                new[] { grass, tallGrass });
+                foliage.ToArray());
             return road;
         }
 
@@ -391,7 +475,7 @@ namespace AlmostDelivered.Editor.Frontend
                 var roadObject = new GameObject($"Side Road {index + 1}",
                     typeof(MeshFilter), typeof(MeshRenderer), typeof(PayloadRoadView));
                 roadObject.transform.SetParent(root.transform, false);
-                roadObject.GetComponent<PayloadRoadView>().Configure(branchPlan, MissionSeed + 101 * index,
+                roadObject.GetComponent<PayloadRoadView>().Configure(branchPlan, ActiveSeed + 101 * index,
                     3.2f, environmentTheme.RoadMaterial, environmentTheme.RoadShoulderMaterial,
                     Array.Empty<GameObject>());
 
@@ -488,7 +572,7 @@ namespace AlmostDelivered.Editor.Frontend
                     foliage = renderer.sharedMaterial.color;
             }
             var director = root.AddComponent<MissionCommanderDirector>();
-            director.Configure(mission, waves, map, player, MissionBounds, MissionSeed,
+            director.Configure(mission, waves, map, player, MissionBounds, ActiveSeed,
                 theme.GroundMaterial != null ? theme.GroundMaterial.color : foliage, foliage);
             return director;
         }
@@ -517,7 +601,11 @@ namespace AlmostDelivered.Editor.Frontend
             generator.Configure(
                 theme,
                 new Vector2(MissionBounds.width * .5f, MissionBounds.height * .5f),
-                0, 25, 130, 190, protectedZones.ToArray(),
+                activePlanet.Id == MissionPlanetCatalog.CivicWorld ? 0 : 240,
+                activePlanet.Id == MissionPlanetCatalog.CivicWorld ? 25 : 52,
+                activePlanet.Id == MissionPlanetCatalog.CivicWorld ? 130 : 220,
+                activePlanet.Id == MissionPlanetCatalog.CivicWorld ? 190 : 280,
+                protectedZones.ToArray(),
                 false,
                 15000);
             return generator;
@@ -583,9 +671,10 @@ namespace AlmostDelivered.Editor.Frontend
                 LowPolyAssetFactory.LoadPrefab(VisualArchetype.Commander),
                 LowPolyAssetFactory.LoadPrefab(VisualArchetype.Charger),
                 anchors,
-                MissionSeed,
+                ActiveSeed,
                 24,
                 LowPolyAssetFactory.LoadPrefab(VisualArchetype.Support));
+            waves.SetPlanet(activePlanet.Id);
             return waves;
         }
 
@@ -605,15 +694,24 @@ namespace AlmostDelivered.Editor.Frontend
             follow.SnapToTarget();
         }
 
-        private static void BuildLighting(Transform parent)
+        private static void BuildLighting(Transform parent, MissionPlanet planet)
         {
             var lightObject = new GameObject("Mission Light", typeof(Light));
             lightObject.transform.SetParent(parent, false);
             lightObject.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
             var light = lightObject.GetComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.05f;
-            RenderSettings.ambientLight = new Color(.3f, .34f, .4f);
+            light.intensity = planet.Id == MissionPlanetCatalog.IcePortWorld ? 1.2f : 1.05f;
+            light.color = planet.Id == MissionPlanetCatalog.QuarryWorld
+                ? new Color(1f, .76f, .61f)
+                : planet.Id == MissionPlanetCatalog.IcePortWorld
+                    ? new Color(.72f, .85f, 1f)
+                    : Color.white;
+            RenderSettings.ambientLight = planet.Id == MissionPlanetCatalog.QuarryWorld
+                ? new Color(.45f, .34f, .3f)
+                : planet.Id == MissionPlanetCatalog.IcePortWorld
+                    ? new Color(.38f, .41f, .44f)
+                    : new Color(.3f, .34f, .4f);
         }
 
         private static void BuildHud(ActorHealth health, Transform player, Transform payload,
@@ -699,6 +797,45 @@ namespace AlmostDelivered.Editor.Frontend
                 damageFlashObject.GetComponent<Image>());
             BuildCargoStockHud(canvasObject.transform, mission);
             BuildCommanderWaveDebugHud(canvasObject.transform, waves);
+            BuildNavigator(canvasObject.transform, mission, waves, sideMissions, player);
+        }
+
+        private static void BuildNavigator(Transform canvas, PayloadMissionController mission,
+            PayloadWaveSpawner waves, SideMissionDirector sides, Transform player)
+        {
+            var panel = canvas.Find("Company Navigator")?.gameObject;
+            if (panel == null)
+            {
+                panel = new GameObject("Company Navigator", typeof(RectTransform),
+                    typeof(CanvasRenderer), typeof(Image));
+                panel.transform.SetParent(canvas, false);
+                var rect = panel.GetComponent<RectTransform>();
+                rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0f);
+                rect.pivot = new Vector2(.5f, 0f);
+                rect.anchoredPosition = new Vector2(0f, 90f);
+                rect.sizeDelta = new Vector2(960f, 116f);
+                var background = panel.GetComponent<Image>();
+                background.color = new Color(.025f, .045f, .055f, .9f);
+                background.raycastTarget = false;
+
+                var heading = HudText("Navigator Heading", panel.transform,
+                    new Vector2(22f, -10f), new Vector2(900f, 30f), 20,
+                    TextAnchor.UpperLeft);
+                heading.text = "회사 배송 관제  //  자동 안내";
+                heading.color = new Color(.96f, .66f, .28f);
+                heading.raycastTarget = false;
+                var message = HudText("Navigator Subtitle", panel.transform,
+                    new Vector2(22f, -43f), new Vector2(916f, 66f), 25,
+                    TextAnchor.UpperLeft);
+                message.color = new Color(.94f, .96f, .94f);
+                message.raycastTarget = false;
+                panel.SetActive(false);
+            }
+            var subtitle = panel.transform.Find("Navigator Subtitle")?.GetComponent<Text>();
+            if (subtitle == null) throw new InvalidOperationException("Navigator subtitle is missing.");
+            var navigator = canvas.GetComponent<MissionNavigator>();
+            if (navigator == null) navigator = canvas.gameObject.AddComponent<MissionNavigator>();
+            navigator.Configure(mission, waves, sides, player, panel, subtitle);
         }
 
         private static void BuildCommanderWaveDebugHud(Transform canvas, PayloadWaveSpawner waves)
@@ -816,7 +953,7 @@ namespace AlmostDelivered.Editor.Frontend
             title.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -420f);
             var detail = HudText("Game Over Detail", gameOver.transform, Vector2.zero,
                 new Vector2(900f, 56f), 27, TextAnchor.MiddleCenter, false, true);
-            detail.text = "CARGO LOST  ·  ESC TO RETURN TO BASE";
+            detail.text = "CARGO LOST  ·  ESC TO OPEN MENU";
             detail.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -535f);
             gameOver.SetActive(false);
 

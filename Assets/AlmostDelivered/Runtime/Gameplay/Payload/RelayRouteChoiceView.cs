@@ -2,6 +2,7 @@ using AlmostDelivered.Gameplay;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using System.Collections.Generic;
 
 namespace AlmostDelivered.Gameplay.Payload
 {
@@ -11,6 +12,12 @@ namespace AlmostDelivered.Gameplay.Payload
         private PayloadMissionController mission;
         private GameObject overlay;
         private Font font;
+        private bool submitted;
+        private int shownRound;
+        private string submittedOptionId;
+        private float retryAt;
+        private Text hint;
+        private readonly List<Button> choiceButtons = new List<Button>();
 
         public void Configure(PayloadMissionController controller)
         {
@@ -36,7 +43,7 @@ namespace AlmostDelivered.Gameplay.Payload
                 new Vector2(1500f, compact ? 550f : 700f));
             Label("Title", panel.transform, "중계 비콘 · 다음 구간 운송 방식", 43,
                 new Vector2(0f, compact ? 203f : 280f), new Vector2(1400f, 70f));
-            Label("Hint", panel.transform, "이득과 위협을 함께 선택합니다 · 화물은 선택할 때까지 대기합니다", 26,
+            hint = Label("Hint", panel.transform, "이득과 위협을 함께 선택합니다 · 선택 중에는 전투가 멈춥니다", 26,
                 new Vector2(0f, compact ? 145f : 220f), new Vector2(1400f, 50f));
             var viewport = new GameObject("Choices Viewport", typeof(RectTransform), typeof(RectMask2D), typeof(ScrollRect));
             viewport.transform.SetParent(panel.transform, false);
@@ -71,7 +78,20 @@ namespace AlmostDelivered.Gameplay.Payload
         {
             if (overlay == null || mission == null) return;
             var visible = mission.Snapshot.IsRelayChoicePending;
+            if (visible && mission.RelayChoiceRound != shownRound)
+            {
+                shownRound = mission.RelayChoiceRound;
+                submitted = false;
+                submittedOptionId = null;
+                foreach (var button in choiceButtons) button.interactable = true;
+                if (hint != null) hint.text = "이득과 위협을 함께 선택합니다 · 선택 중에는 전투가 멈춥니다";
+            }
             if (overlay.activeSelf != visible) overlay.SetActive(visible);
+            if (visible && submitted && Time.unscaledTime >= retryAt)
+            {
+                retryAt = Time.unscaledTime + 1f;
+                mission.ChooseRelayOption(submittedOptionId);
+            }
         }
 
         private void OnDestroy()
@@ -85,7 +105,17 @@ namespace AlmostDelivered.Gameplay.Payload
             var button = card.AddComponent<Button>();
             button.targetGraphic = card.GetComponent<Image>();
             var id = option.id;
-            button.onClick.AddListener(() => mission.ChooseRelayOption(id));
+            choiceButtons.Add(button);
+            button.onClick.AddListener(() =>
+            {
+                if (submitted || !mission.ChooseRelayOption(id)) return;
+                if (!mission.IsRelayChoicePending) return;
+                submitted = true;
+                submittedOptionId = id;
+                retryAt = Time.unscaledTime + 1f;
+                foreach (var choice in choiceButtons) choice.interactable = false;
+                if (hint != null) hint.text = "다른 승무원의 선택을 기다리는 중";
+            });
             Label("Part Name", card.transform, option.title, 38, new Vector2(0f, 86f), new Vector2(420f, 65f));
             Label("Benefit", card.transform, option.benefit, 27, new Vector2(0f, 3f), new Vector2(420f, 70f));
             Label("Drawback", card.transform, option.drawback, 25, new Vector2(0f, -79f), new Vector2(420f, 75f));
@@ -99,7 +129,7 @@ namespace AlmostDelivered.Gameplay.Payload
             return result;
         }
 
-        private void Label(string name, Transform parent, string value, int size, Vector2 position, Vector2 dimensions)
+        private Text Label(string name, Transform parent, string value, int size, Vector2 position, Vector2 dimensions)
         {
             var result = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             result.transform.SetParent(parent, false);
@@ -110,6 +140,7 @@ namespace AlmostDelivered.Gameplay.Payload
             label.fontSize = size;
             label.alignment = TextAnchor.MiddleCenter;
             label.color = Color.white;
+            return label;
         }
 
         private static void Place(RectTransform rect, Vector2 position, Vector2 size)

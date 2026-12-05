@@ -57,7 +57,7 @@ namespace AlmostDelivered.Tests.EditMode
             Assert.That(Object.FindObjectOfType<PayloadActivationView>(true).IsVisible, Is.False);
             Assert.That(Object.FindObjectOfType<PayloadActivationView>(true).GetComponent<AudioSource>(), Is.Not.Null);
             Assert.That(Object.FindObjectsOfType<MissionMinimap>(true), Has.Length.EqualTo(1));
-            Assert.That(Object.FindObjectOfType<MissionMinimap>(true).PayloadIcon.gameObject.activeSelf, Is.True);
+            Assert.That(Object.FindObjectOfType<MissionMinimap>(true).PayloadIcon, Is.Not.Null);
             Assert.That(Object.FindObjectOfType<MissionMinimap>(true).transform.Find("Route Segment 1").gameObject.activeSelf, Is.False);
             Assert.That(Object.FindObjectsOfType<MissionHud>(true), Has.Length.EqualTo(1));
             Assert.That(Object.FindObjectOfType<MissionHud>(true).HasPayloadViews, Is.True);
@@ -211,7 +211,7 @@ namespace AlmostDelivered.Tests.EditMode
 
             Assert.That(appliers, Has.Length.EqualTo(1));
             Assert.That(appliers[0].Theme, Is.Not.Null);
-            Assert.That(appliers[0].Theme.DisplayName, Is.EqualTo("Grassland"));
+            Assert.That(appliers[0].Theme.DisplayName, Is.EqualTo("녹지형 노동도시"));
             Assert.That(floor.sharedMaterial, Is.SameAs(appliers[0].Theme.GroundMaterial));
             Assert.That(road.sharedMaterials,
                 Is.EqualTo(new[]

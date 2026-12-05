@@ -30,7 +30,8 @@ namespace AlmostDelivered.Gameplay.Payload
         [SerializeField] private RectTransform playerIcon;
         [SerializeField] private RectTransform payloadIcon;
         private RectTransform evacuationIcon;
-        private RectTransform evacuationArrow;
+        private RectTransform mainObjectiveArrow;
+        private readonly RectTransform[] blockedExterior = new RectTransform[4];
         private Text mapHint;
         private PayloadRoutePlan routePlan;
         private Vector2 compactAnchor;
@@ -40,7 +41,7 @@ namespace AlmostDelivered.Gameplay.Payload
         private Color compactBackgroundColor;
         private bool layoutSaved;
         private bool fullMapOpen;
-        private const float LocalMapWidth = 100f;
+        [SerializeField, Range(40f, 120f)] private float localMapWidth = 70f;
 
         private static readonly Color CurrentRouteColor = new Color(.2f, .85f, 1f, .95f);
         private static readonly Color FutureRouteColor = new Color(.15f, .38f, .48f, .28f);
@@ -58,7 +59,8 @@ namespace AlmostDelivered.Gameplay.Payload
         public RectTransform PayloadIcon => payloadIcon;
         public bool IsFullMapOpen => fullMapOpen;
         public Rect CurrentViewBounds => GetViewBounds();
-        public RectTransform EvacuationArrow => evacuationArrow;
+        public Rect CompactViewBounds => GetCompactViewBounds();
+        public RectTransform MainObjectiveArrow => mainObjectiveArrow;
 
         public void SetFullMapOpen(bool open)
         {
@@ -172,6 +174,7 @@ namespace AlmostDelivered.Gameplay.Payload
             payload = payloadTarget;
             this.mission = mission;
             waves = waveSpawner;
+            waves?.ConfigureReinforcementVisibility(this, bounds);
             routePlan = route;
             panel = GetComponent<RectTransform>();
             if (panel == null)
@@ -196,9 +199,18 @@ namespace AlmostDelivered.Gameplay.Payload
             Refresh();
         }
 
+        private void OnEnable()
+        {
+            if (panel == null) panel = GetComponent<RectTransform>();
+            if (waves != null && IsFinitePositive(worldBounds.width) &&
+                IsFinitePositive(worldBounds.height))
+                waves.ConfigureReinforcementVisibility(this, worldBounds);
+        }
+
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.M)) SetFullMapOpen(!fullMapOpen);
+            if ((MissionPauseMenu.Instance == null || !MissionPauseMenu.Instance.IsOpen) &&
+                Input.GetKeyDown(KeyCode.M)) SetFullMapOpen(!fullMapOpen);
             Refresh();
         }
 
@@ -219,12 +231,14 @@ namespace AlmostDelivered.Gameplay.Payload
 
             var mapRect = panel.rect;
             var viewBounds = GetViewBounds();
+            RefreshBlockedExterior(mapRect, viewBounds);
             RefreshRouteVisibility(mapRect, viewBounds);
             RefreshRouteColors();
             UpdateIcon(playerIcon, player, mapRect, viewBounds);
             UpdateIcon(payloadIcon, payload, mapRect, viewBounds);
             RefreshPayloadIcon();
             RefreshEvacuationIcon(mapRect, viewBounds);
+            RefreshMainObjectiveArrow(mapRect, viewBounds);
             RefreshEnemyIcons(mapRect, viewBounds);
             RefreshScoutIcons(mapRect, viewBounds);
             for (var index = 0; index < sideMissionIcons.Count; index++)
@@ -393,67 +407,114 @@ namespace AlmostDelivered.Gameplay.Payload
         {
             if (evacuationIcon == null) return;
             var phase = mission != null ? mission.Snapshot.Phase : PayloadMissionPhase.Deploying;
-            var visible = phase == PayloadMissionPhase.EvacuationTravel ||
-                          phase == PayloadMissionPhase.EvacuationDefense;
+            var visible = (phase == PayloadMissionPhase.EvacuationTravel ||
+                           phase == PayloadMissionPhase.EvacuationDefense) &&
+                          IsInside(mission.EvacuationTarget, viewBounds);
             evacuationIcon.gameObject.SetActive(visible);
             if (!visible) return;
+            evacuationIcon.anchoredPosition = ProjectWorldInsidePanel(
+                mission.EvacuationTarget, viewBounds, mapRect);
+        }
 
-            EnsureEvacuationArrow();
-            var target = mission.EvacuationTarget;
-            var inView = IsInside(target, viewBounds);
-            var image = evacuationIcon.GetComponent<Image>();
-            image.color = inView ? new Color(1f, .25f, .72f, 1f) : Color.clear;
-            evacuationArrow.gameObject.SetActive(!inView);
-            if (inView)
+        private void RefreshMainObjectiveArrow(Rect mapRect, Rect viewBounds)
+        {
+            if (!TryGetMainObjective(out var target) || fullMapOpen || player == null ||
+                IsInside(target, viewBounds))
             {
-                evacuationIcon.anchoredPosition = ProjectWorldInsidePanel(target, viewBounds, mapRect);
+                if (mainObjectiveArrow != null) mainObjectiveArrow.gameObject.SetActive(false);
                 return;
             }
-
-            var origin = player != null ? player.position : Vector3.zero;
-            var direction = new Vector2(target.x - origin.x, target.z - origin.z);
+            EnsureMainObjectiveArrow();
+            var origin = ProjectWorldInsidePanel(player.position, viewBounds, mapRect);
+            var content = Inset(mapRect, ContentPadding);
+            var direction = new Vector2(
+                (target.x - player.position.x) * content.width / viewBounds.width,
+                (target.z - player.position.z) * content.height / viewBounds.height);
             if (direction.sqrMagnitude < .001f) direction = Vector2.up;
-            var edge = Inset(mapRect, ContentPadding + 12f);
-            var center = ProjectWorldInsidePanel(origin, viewBounds, mapRect);
-            center.x = Mathf.Clamp(center.x, edge.xMin, edge.xMax);
-            center.y = Mathf.Clamp(center.y, edge.yMin, edge.yMax);
-            var maxX = direction.x > 0f ? (edge.xMax - center.x) / direction.x :
-                direction.x < 0f ? (edge.xMin - center.x) / direction.x : float.PositiveInfinity;
-            var maxY = direction.y > 0f ? (edge.yMax - center.y) / direction.y :
-                direction.y < 0f ? (edge.yMin - center.y) / direction.y : float.PositiveInfinity;
-            var distance = Mathf.Max(0f, Mathf.Min(maxX, maxY));
-            evacuationIcon.anchoredPosition = center + direction * distance;
-            evacuationArrow.localRotation = Quaternion.Euler(0f, 0f,
+            var edge = Inset(mapRect, ContentPadding + 18f);
+            var maxX = direction.x > 0f ? (edge.xMax - origin.x) / direction.x :
+                direction.x < 0f ? (edge.xMin - origin.x) / direction.x : float.PositiveInfinity;
+            var maxY = direction.y > 0f ? (edge.yMax - origin.y) / direction.y :
+                direction.y < 0f ? (edge.yMin - origin.y) / direction.y : float.PositiveInfinity;
+            mainObjectiveArrow.anchoredPosition = origin + direction *
+                Mathf.Max(0f, Mathf.Min(maxX, maxY));
+            mainObjectiveArrow.localRotation = Quaternion.Euler(0f, 0f,
                 Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg - 90f);
+            mainObjectiveArrow.gameObject.SetActive(true);
         }
 
-        private void EnsureEvacuationArrow()
+        private bool TryGetMainObjective(out Vector3 target)
         {
-            if (evacuationArrow != null) return;
-            evacuationArrow = evacuationIcon.Find("Direction Arrow") as RectTransform;
-            if (evacuationArrow != null) return;
-            var arrowObject = new GameObject("Direction Arrow", typeof(RectTransform));
-            evacuationArrow = arrowObject.GetComponent<RectTransform>();
-            evacuationArrow.SetParent(evacuationIcon, false);
-            evacuationArrow.anchorMin = evacuationArrow.anchorMax = evacuationArrow.pivot =
-                new Vector2(.5f, .5f);
-            evacuationArrow.sizeDelta = new Vector2(20f, 20f);
-            CreateArrowBar("Arrow Stem", new Vector2(0f, -2f), new Vector2(3f, 14f), 0f);
-            CreateArrowBar("Arrow Left", new Vector2(-4f, 5f), new Vector2(3f, 11f), -45f);
-            CreateArrowBar("Arrow Right", new Vector2(4f, 5f), new Vector2(3f, 11f), 45f);
+            target = default;
+            if (mission != null)
+            {
+                var phase = mission.Snapshot.Phase;
+                if (phase == PayloadMissionPhase.Completed || phase == PayloadMissionPhase.Failed ||
+                    phase == PayloadMissionPhase.Escaped) return false;
+                if (phase == PayloadMissionPhase.EvacuationTravel ||
+                    phase == PayloadMissionPhase.EvacuationDefense)
+                {
+                    target = mission.EvacuationTarget;
+                    return true;
+                }
+                if (phase == PayloadMissionPhase.Escorting && mission.Snapshot.IsOutOfFuel &&
+                    fuelDepots != null && fuelDepots.CarryingIndex < 0 && player != null)
+                {
+                    var bestDistance = float.PositiveInfinity;
+                    for (var index = 0; index < fuelDepots.Count; index++)
+                    {
+                        if (fuelDepots.IsCollected(index)) continue;
+                        var candidate = fuelDepots.PlacementAt(index).position;
+                        var distance = (candidate - player.position).sqrMagnitude;
+                        if (distance >= bestDistance) continue;
+                        bestDistance = distance;
+                        target = candidate;
+                    }
+                    if (bestDistance < float.PositiveInfinity) return true;
+                }
+            }
+            if (payload == null) return false;
+            target = payload.position;
+            return true;
         }
 
-        private void CreateArrowBar(string label, Vector2 position, Vector2 size, float angle)
+        private void EnsureMainObjectiveArrow()
+        {
+            if (mainObjectiveArrow != null) return;
+            mainObjectiveArrow = transform.Find("Main Objective Direction") as RectTransform;
+            if (mainObjectiveArrow != null) return;
+            var root = new GameObject("Main Objective Direction", typeof(RectTransform));
+            mainObjectiveArrow = root.GetComponent<RectTransform>();
+            mainObjectiveArrow.SetParent(transform, false);
+            mainObjectiveArrow.anchorMin = mainObjectiveArrow.anchorMax = panel.pivot;
+            mainObjectiveArrow.pivot = new Vector2(.5f, .5f);
+            mainObjectiveArrow.sizeDelta = new Vector2(30f, 30f);
+            CreateDirectionBar("Glow left", new Vector2(-8f, -3f),
+                new Vector2(4f, 20f), -25f, .08f);
+            CreateDirectionBar("Glow right", new Vector2(8f, -3f),
+                new Vector2(4f, 20f), 25f, .08f);
+            CreateDirectionBar("Glow center", new Vector2(0f, -4f),
+                new Vector2(7f, 23f), 0f, .16f);
+            CreateDirectionBar("Arrow stem", new Vector2(0f, -1f),
+                new Vector2(3f, 14f), 0f, 1f);
+            CreateDirectionBar("Arrow left", new Vector2(-4f, 5f),
+                new Vector2(3f, 10f), -45f, 1f);
+            CreateDirectionBar("Arrow right", new Vector2(4f, 5f),
+                new Vector2(3f, 10f), 45f, 1f);
+        }
+
+        private void CreateDirectionBar(string label, Vector2 position, Vector2 size,
+            float angle, float alpha)
         {
             var bar = new GameObject(label, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             var rect = bar.GetComponent<RectTransform>();
-            rect.SetParent(evacuationArrow, false);
+            rect.SetParent(mainObjectiveArrow, false);
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
             rect.anchoredPosition = position;
             rect.sizeDelta = size;
             rect.localRotation = Quaternion.Euler(0f, 0f, angle);
             var image = bar.GetComponent<Image>();
-            image.color = new Color(1f, .3f, .72f, 1f);
+            image.color = new Color(1f, .88f, .3f, alpha);
             image.raycastTarget = false;
         }
 
@@ -478,6 +539,58 @@ namespace AlmostDelivered.Gameplay.Payload
             mapHint.text = fullMapOpen ? "M CLOSE" : "M MAP";
         }
 
+        private void RefreshBlockedExterior(Rect mapRect, Rect viewBounds)
+        {
+            EnsureBlockedExterior();
+            if (fullMapOpen)
+            {
+                foreach (var band in blockedExterior) band.gameObject.SetActive(false);
+                return;
+            }
+
+            var content = Inset(mapRect, ContentPadding);
+            var west = content.xMin + (worldBounds.xMin - viewBounds.xMin) /
+                       viewBounds.width * content.width;
+            var east = content.xMin + (worldBounds.xMax - viewBounds.xMin) /
+                       viewBounds.width * content.width;
+            var south = content.yMin + (worldBounds.yMin - viewBounds.yMin) /
+                        viewBounds.height * content.height;
+            var north = content.yMin + (worldBounds.yMax - viewBounds.yMin) /
+                        viewBounds.height * content.height;
+            SetExteriorBand(blockedExterior[0], mapRect.xMin, mapRect.yMin,
+                Mathf.Clamp(west, mapRect.xMin, mapRect.xMax), mapRect.yMax);
+            SetExteriorBand(blockedExterior[1], Mathf.Clamp(east, mapRect.xMin, mapRect.xMax),
+                mapRect.yMin, mapRect.xMax, mapRect.yMax);
+            SetExteriorBand(blockedExterior[2], mapRect.xMin, mapRect.yMin,
+                mapRect.xMax, Mathf.Clamp(south, mapRect.yMin, mapRect.yMax));
+            SetExteriorBand(blockedExterior[3], mapRect.xMin,
+                Mathf.Clamp(north, mapRect.yMin, mapRect.yMax),
+                mapRect.xMax, mapRect.yMax);
+        }
+
+        private void EnsureBlockedExterior()
+        {
+            var names = new[] { "Impassable West", "Impassable East",
+                "Impassable South", "Impassable North" };
+            for (var index = 0; index < blockedExterior.Length; index++)
+            {
+                if (blockedExterior[index] != null) continue;
+                blockedExterior[index] = transform.Find(names[index]) as RectTransform ??
+                    CreateIcon(names[index], new Color(.2f, .23f, .17f, .94f), 1f);
+                blockedExterior[index].SetAsFirstSibling();
+            }
+        }
+
+        private static void SetExteriorBand(RectTransform band, float xMin, float yMin,
+            float xMax, float yMax)
+        {
+            var width = Mathf.Max(0f, xMax - xMin);
+            var height = Mathf.Max(0f, yMax - yMin);
+            band.gameObject.SetActive(width > .5f && height > .5f);
+            band.anchoredPosition = new Vector2((xMin + xMax) * .5f, (yMin + yMax) * .5f);
+            band.sizeDelta = new Vector2(width, height);
+        }
+
         private void SaveCompactLayout()
         {
             if (layoutSaved || panel == null) return;
@@ -492,17 +605,19 @@ namespace AlmostDelivered.Gameplay.Payload
 
         private Rect GetViewBounds()
         {
-            if (fullMapOpen || player == null || panel == null ||
+            return fullMapOpen ? worldBounds : GetCompactViewBounds();
+        }
+
+        private Rect GetCompactViewBounds()
+        {
+            if (player == null || panel == null ||
                 !IsFinitePositive(worldBounds.width) || !IsFinitePositive(worldBounds.height))
                 return worldBounds;
-            var width = Mathf.Min(LocalMapWidth, worldBounds.width);
-            var height = Mathf.Min(worldBounds.height,
-                width * Mathf.Max(1f, panel.rect.height) / Mathf.Max(1f, panel.rect.width));
-            var centerX = Mathf.Clamp(player.position.x, worldBounds.xMin + width * .5f,
-                worldBounds.xMax - width * .5f);
-            var centerY = Mathf.Clamp(player.position.z, worldBounds.yMin + height * .5f,
-                worldBounds.yMax - height * .5f);
-            return new Rect(centerX - width * .5f, centerY - height * .5f, width, height);
+            var width = Mathf.Clamp(localMapWidth, 40f, 120f);
+            var height = width * Mathf.Max(1f, panel.rect.height) /
+                         Mathf.Max(1f, panel.rect.width);
+            return new Rect(player.position.x - width * .5f,
+                player.position.z - height * .5f, width, height);
         }
 
         private static bool IsInside(Vector3 position, Rect bounds)
@@ -628,8 +743,9 @@ namespace AlmostDelivered.Gameplay.Payload
                 return;
             }
 
-            icon.gameObject.SetActive(target != null);
-            if (target != null)
+            var visible = target != null && IsInside(target.position, viewBounds);
+            icon.gameObject.SetActive(visible);
+            if (visible)
             {
                 icon.anchoredPosition = ProjectWorldInsidePanel(target.position, viewBounds, mapRect);
             }
@@ -676,6 +792,8 @@ namespace AlmostDelivered.Gameplay.Payload
             DestroyView(playerIcon);
             DestroyView(payloadIcon);
             DestroyView(evacuationIcon);
+            DestroyView(mainObjectiveArrow);
+            foreach (var band in blockedExterior) DestroyView(band);
             DestroyView(mapHint != null ? mapHint.rectTransform : null);
             routeSegments.Clear();
             checkpointMarkers.Clear();
@@ -687,7 +805,9 @@ namespace AlmostDelivered.Gameplay.Payload
             playerIcon = null;
             payloadIcon = null;
             evacuationIcon = null;
-            evacuationArrow = null;
+            mainObjectiveArrow = null;
+            for (var index = 0; index < blockedExterior.Length; index++)
+                blockedExterior[index] = null;
             mapHint = null;
         }
 

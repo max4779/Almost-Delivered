@@ -9,6 +9,7 @@ namespace AlmostDelivered.Gameplay.Payload
         [SerializeField, Range(.01f, 1f)] private float restartThreshold = .25f;
 
         public float CurrentHealth { get; private set; }
+        public float CurrentShield { get; private set; }
         public float MaximumHealth => maximumHealth;
         public bool IsBroken { get; private set; }
         public event Action<float, float, bool> Changed;
@@ -25,9 +26,28 @@ namespace AlmostDelivered.Gameplay.Payload
             if (amount <= 0f || CurrentHealth <= 0f)
                 return;
 
+            if (CurrentShield > 0f)
+            {
+                var absorbed = Mathf.Min(amount, CurrentShield);
+                CurrentShield -= absorbed;
+                amount -= absorbed;
+                if (amount <= 0f)
+                {
+                    Changed?.Invoke(CurrentHealth, maximumHealth, IsBroken);
+                    return;
+                }
+            }
+
             CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);
             if (CurrentHealth <= 0f)
                 IsBroken = true;
+            Changed?.Invoke(CurrentHealth, maximumHealth, IsBroken);
+        }
+
+        public void SetShield(float amount)
+        {
+            if (!IsValid(amount)) throw new ArgumentOutOfRangeException(nameof(amount));
+            CurrentShield = amount;
             Changed?.Invoke(CurrentHealth, maximumHealth, IsBroken);
         }
 

@@ -129,21 +129,53 @@ namespace AlmostDelivered.Gameplay.Payload
         private static AudioClip CreateStartupClip()
         {
             const int sampleRate = 22050;
-            const float duration = .8f;
+            const float duration = 3.1f;
             var sampleCount = Mathf.RoundToInt(sampleRate * duration);
             var samples = new float[sampleCount];
             var random = new System.Random(4711);
+            var strikes = new[] { .11f, .29f, .77f, 1.05f, 1.32f, 1.88f, 2.14f, 2.64f, 2.87f };
+            var strikePitches = new[] { 760f, 1090f, 620f, 940f, 1240f, 690f, 1130f, 820f, 1480f };
+            var strikeStrengths = new[] { .8f, .55f, .95f, .62f, .48f, .9f, .56f, .78f, .42f };
+            var creakStarts = new[] { .43f, 1.48f, 2.32f };
+            var creakLengths = new[] { .27f, .38f, .25f };
+            var creakPitches = new[] { 610f, 790f, 950f };
             for (var index = 0; index < sampleCount; index++)
             {
                 var time = index / (float)sampleRate;
-                var pulse = .55f + .45f * Mathf.Sin(time * Mathf.PI * 5f);
-                var motor = Mathf.Sin(time * Mathf.PI * 2f * 74f) * .55f +
-                            Mathf.Sin(time * Mathf.PI * 2f * 111f) * .24f;
-                var grit = ((float)random.NextDouble() * 2f - 1f) * .12f;
-                samples[index] = (motor + grit) * pulse * .38f;
+                var noise = (float)random.NextDouble() * 2f - 1f;
+                var motor = Mathf.Sin(time * Mathf.PI * 2f * (69f + time * 3f)) * .055f;
+                var clank = 0f;
+                for (var hit = 0; hit < strikes.Length; hit++)
+                {
+                    var elapsed = time - strikes[hit];
+                    if (elapsed < 0f || elapsed > .19f) continue;
+                    var decay = Mathf.Exp(-elapsed * (22f + hit % 3 * 4f));
+                    var pitch = strikePitches[hit];
+                    clank += strikeStrengths[hit] * decay *
+                             (Mathf.Sin(elapsed * Mathf.PI * 2f * pitch) * .47f +
+                              Mathf.Sin(elapsed * Mathf.PI * 2f * pitch * 1.61f) * .22f +
+                              Mathf.Sin(elapsed * Mathf.PI * 2f * 185f) * .2f + noise * .12f);
+                }
+                var creak = 0f;
+                for (var scrape = 0; scrape < creakStarts.Length; scrape++)
+                {
+                    var elapsed = time - creakStarts[scrape];
+                    var length = creakLengths[scrape];
+                    if (elapsed < 0f || elapsed >= length) continue;
+                    var progress = elapsed / length;
+                    var envelope = Mathf.Sin(progress * Mathf.PI);
+                    envelope *= envelope;
+                    var basePitch = creakPitches[scrape];
+                    var chirp = Mathf.Sin(Mathf.PI * 2f *
+                        (basePitch * elapsed + 310f * elapsed * elapsed));
+                    var roughness = Mathf.Sin(Mathf.PI * 2f *
+                        (basePitch * 1.38f * elapsed + 180f * elapsed * elapsed));
+                    creak += envelope * (chirp * .25f + roughness * .13f + noise * .1f);
+                }
+                samples[index] = Mathf.Clamp(motor + clank * .74f + creak * .85f, -.92f, .92f);
             }
 
-            var clip = AudioClip.Create("Cargo Startup Loop", sampleCount, 1, sampleRate, false);
+            var clip = AudioClip.Create("Cargo Assembly Clanks And Servos", sampleCount, 1, sampleRate, false);
             clip.SetData(samples, 0);
             return clip;
         }
@@ -196,8 +228,8 @@ namespace AlmostDelivered.Gameplay.Payload
             startupAudio.playOnAwake = false;
             startupAudio.loop = true;
             startupAudio.spatialBlend = .85f;
-            startupAudio.volume = .22f;
-            startupAudio.minDistance = 2f;
+            startupAudio.volume = .38f;
+            startupAudio.minDistance = 4f;
             startupAudio.maxDistance = 24f;
             startupAudio.rolloffMode = AudioRolloffMode.Linear;
         }

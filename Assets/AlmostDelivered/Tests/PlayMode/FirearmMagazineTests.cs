@@ -56,7 +56,7 @@ namespace AlmostDelivered.Tests.PlayMode
             var attack = CreateAttack();
             PlayerWeaponLoadout.ConfigureFirearm(attack, PlayerWeaponType.AutomaticRifle);
             Assert.That(attack.MagazineSize, Is.EqualTo(20));
-            Assert.That(attack.Damage, Is.EqualTo(8f));
+            Assert.That(attack.Damage, Is.EqualTo(10f));
             Assert.That(attack.MaximumRange, Is.EqualTo(32f).Within(.001f));
             Assert.That(attack.ShotNoiseRadius, Is.EqualTo(24f));
             Assert.That(attack.TryFire(Vector3.forward * 10f, 0f), Is.True);
@@ -68,6 +68,17 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(attack.TryReload(.2f), Is.True);
             attack.TickReload(2f);
             Assert.That(attack.RoundsRemaining, Is.EqualTo(20));
+        }
+
+        [Test]
+        public void SavedWeaponSettingsCarryTheFasterKillValues()
+        {
+            var settings = AssetDatabase.LoadAssetAtPath<GameObject>(
+                "Assets/AlmostDelivered/Prefabs/Generated/Characters/Player/Weapon Settings.prefab");
+            Assert.That(settings, Is.Not.Null);
+            Assert.That(settings.GetComponentInChildren<AutomaticRifleStats>(true).Damage, Is.EqualTo(10f));
+            Assert.That(settings.GetComponentInChildren<MeleeWeaponStats>(true).Damage, Is.EqualTo(46f));
+            Assert.That(settings.GetComponentInChildren<RevolverStats>(true).Damage, Is.EqualTo(55f));
         }
 
         [Test]

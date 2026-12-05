@@ -49,7 +49,7 @@ namespace AlmostDelivered.Tests.EditMode
                 MissionMapAssetFactory.GrasslandEnvironmentThemePath);
 
             Assert.That(theme, Is.Not.Null);
-            Assert.That(theme.DisplayName, Is.EqualTo("Grassland"));
+            Assert.That(theme.DisplayName, Is.EqualTo("녹지형 노동도시"));
             Assert.That(theme.GroundMaterial, Is.Not.Null);
             Assert.That(theme.RoadMaterial, Is.Not.Null);
             Assert.That(theme.RoadShoulderMaterial, Is.Not.Null);

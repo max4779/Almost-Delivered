@@ -5,7 +5,7 @@ namespace AlmostDelivered.Frontend
 {
     public sealed class AutomaticRifleStats : MonoBehaviour
     {
-        public const float DefaultDamage = 8f;
+        public const float DefaultDamage = 10f;
         public const float DefaultRange = 32f;
         public const float DefaultNoiseRadius = 24f;
 

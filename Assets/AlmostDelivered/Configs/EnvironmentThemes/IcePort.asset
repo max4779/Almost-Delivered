@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 263361ec5286ad141b4c5fa9dc21495c, type: 3}
+  m_Name: IcePort
+  m_EditorClassIdentifier: 
+  displayName: "\uBE59\uC124 \uBB3C\uB958\uD56D"
+  groundMaterial: {fileID: 2100000, guid: ff0bd9bd545f3ae4e93a5f2e7a081384, type: 2}
+  roadMaterial: {fileID: 2100000, guid: af0d6984d762d5f48bc6ddf82b5b6c20, type: 2}
+  roadShoulderMaterial: {fileID: 2100000, guid: a035a2f10a321254fa942e7eee59789c, type: 2}
+  mapTheme: {fileID: 11400000, guid: cc73cee2671fcf440b2fdd43c1585374, type: 2}

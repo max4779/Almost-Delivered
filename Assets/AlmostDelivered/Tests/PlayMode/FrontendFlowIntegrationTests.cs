@@ -4,6 +4,7 @@ using AlmostDelivered.Combat;
 using AlmostDelivered.Frontend;
 using AlmostDelivered.Gameplay;
 using AlmostDelivered.Gameplay.Payload;
+using AlmostDelivered.Networking;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -22,6 +23,13 @@ namespace AlmostDelivered.Tests.PlayMode
         public IEnumerator Cleanup()
         {
             PlayerWeaponLoadout.Select(PlayerWeaponType.Ranged);
+            var session = NetworkSession.Instance;
+            if (session != null)
+            {
+                session.Disconnect();
+                Object.Destroy(session.gameObject);
+                yield return null;
+            }
             var loaded = SceneManager.GetActiveScene();
             var empty = SceneManager.CreateScene("Frontend flow cleanup");
             SceneManager.SetActiveScene(empty);
@@ -32,13 +40,60 @@ namespace AlmostDelivered.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator StartButtonLoadsWalkableHubWithTrackingCamera()
+        public IEnumerator LobbyDepartureLoadsWalkableHubWithTrackingCamera()
         {
             yield return EditorSceneManager.LoadSceneAsyncInPlayMode(FrontendPath, new LoadSceneParameters(LoadSceneMode.Single));
-            var startButton = GameObject.Find("Start Operation").GetComponent<Button>();
+            yield return null;
+            var startButton = GameObject.Find("Create Lobby").GetComponent<Button>();
+
+            GameObject.Find("Settings").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("Audio Category"), Is.Not.Null);
+            Assert.That(GameObject.Find("Display Category"), Is.Not.Null);
+            Assert.That(GameObject.Find("Controls Category"), Is.Not.Null);
+            GameObject.Find("Audio Category").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("Volume Down"), Is.Not.Null);
+            GameObject.Find("Back").GetComponent<Button>().onClick.Invoke();
+            GameObject.Find("Display Category").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("Current Display Setting"), Is.Not.Null);
+            Assert.That(GameObject.Find("Mode Dropdown").GetComponent<Dropdown>().options.Count, Is.EqualTo(3));
+            Assert.That(GameObject.Find("Resolution Dropdown").GetComponent<Dropdown>().options.Count,
+                Is.GreaterThanOrEqualTo(1));
+            Assert.That(GameObject.Find("Apply Display").GetComponent<Button>(), Is.Not.Null);
+            GameObject.Find("Back").GetComponent<Button>().onClick.Invoke();
+            GameObject.Find("Controls Category").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("응급 주사 Key"), Is.Not.Null);
+            GameObject.Find("Back").GetComponent<Button>().onClick.Invoke();
+            GameObject.Find("Back").GetComponent<Button>().onClick.Invoke();
 
             startButton.onClick.Invoke();
             yield return WaitForScene(GameSceneFlow.DepartureHubScene);
+            Assert.That(NetworkSession.Instance, Is.Not.Null);
+            Assert.That(NetworkSession.Instance.IsHost, Is.True);
+            Assert.That(PartyInviteCode.TryResolve(NetworkSession.Instance.RoomCode,
+                out _, out var invitePort), Is.True);
+            Assert.That(invitePort, Is.EqualTo(NetworkSession.DefaultPort));
+            var pauseMenu = Object.FindObjectOfType<HubPauseMenu>();
+            Assert.That(pauseMenu, Is.Not.Null);
+            Assert.That(pauseMenu.Open(), Is.True);
+            Assert.That(GameObject.Find("Hub Settings"), Is.Not.Null);
+            Assert.That(GameObject.Find("Quit Game"), Is.Not.Null);
+            Assert.That(GameObject.Find("응급 주사 Key"), Is.Null);
+            GameObject.Find("Hub Settings").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("Settings Panel").GetComponent<RectTransform>().sizeDelta.x,
+                Is.GreaterThanOrEqualTo(760f));
+            Assert.That(GameObject.Find("Audio Category"), Is.Not.Null);
+            Assert.That(GameObject.Find("Display Category"), Is.Not.Null);
+            Assert.That(GameObject.Find("Controls Category"), Is.Not.Null);
+            GameObject.Find("Display Category").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("Current Display Setting"), Is.Not.Null);
+            Assert.That(GameObject.Find("Mode Dropdown").GetComponent<Dropdown>().options.Count, Is.EqualTo(3));
+            Assert.That(GameObject.Find("Resolution Dropdown").GetComponent<Dropdown>().options.Count,
+                Is.GreaterThanOrEqualTo(1));
+            Assert.That(GameObject.Find("Apply Display").GetComponent<Button>(), Is.Not.Null);
+            GameObject.Find("Display Back").GetComponent<Button>().onClick.Invoke();
+            GameObject.Find("Controls Category").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameObject.Find("응급 주사 Key"), Is.Not.Null);
+            pauseMenu.Close();
 
             var player = GameObject.Find("Player");
             var movement = player.GetComponent<HubPlayerController>();
@@ -70,11 +125,12 @@ namespace AlmostDelivered.Tests.PlayMode
             controller.ReturnToFrontend();
             yield return WaitForScene(GameSceneFlow.FrontendScene);
 
-            Assert.That(GameObject.Find("Start Operation").GetComponent<Button>().interactable, Is.True);
+            yield return null;
+            Assert.That(GameObject.Find("Create Lobby").GetComponent<Button>().interactable, Is.True);
         }
 
         [UnityTest]
-        public IEnumerator DeploymentGateTracksPlayerAndPrompt()
+        public IEnumerator ReadyButtonShowsPromptButClosedGateCannotLaunch()
         {
             yield return EditorSceneManager.LoadSceneAsyncInPlayMode(HubPath, new LoadSceneParameters(LoadSceneMode.Single));
 
@@ -85,27 +141,20 @@ namespace AlmostDelivered.Tests.PlayMode
                 .Select(transform => transform.gameObject)
                 .FirstOrDefault(candidate => candidate.name == "Deployment Prompt");
             Assert.That(prompt, Is.Not.Null);
-            Assert.That(gate.CanLaunch, Is.False, "The gate must start empty before the player enters it.");
-            Assert.That(prompt.activeSelf, Is.False, "The prompt must start hidden before the player enters the gate.");
+            Assert.That(gate.CanLaunch, Is.False);
+            Assert.That(prompt.activeSelf, Is.False);
 
             var player = GameObject.Find("Player");
-            var controller = player.GetComponent<CharacterController>();
-            controller.enabled = false;
-            player.transform.position = gate.transform.position;
-            controller.enabled = true;
-            controller.Move(Vector3.zero);
-            Physics.SyncTransforms();
-            yield return new WaitForFixedUpdate();
+            MovePlayerTo(player, ReadyButtonPlayerPosition());
+            yield return null;
 
-            Assert.That(gate.CanLaunch, Is.True, "Entering the trigger must arm the deployment gate.");
-            Assert.That(prompt.activeSelf, Is.True, "Entering the trigger must reveal the deployment prompt.");
+            Assert.That(gate.CanLaunch, Is.False, "The portal must stay closed before a mission is selected.");
+            Assert.That(prompt.activeSelf, Is.True, "The ready button should explain what to do nearby.");
 
-            controller.Move(Vector3.back * 8f);
-            Physics.SyncTransforms();
-            yield return new WaitForFixedUpdate();
+            MovePlayerTo(player, new Vector3(0f, 1f, -7.2f));
+            yield return null;
 
-            Assert.That(gate.CanLaunch, Is.False, "Leaving the trigger must disarm the deployment gate.");
-            Assert.That(prompt.activeSelf, Is.False, "Leaving the trigger must hide the deployment prompt.");
+            Assert.That(prompt.activeSelf, Is.False);
         }
 
         [UnityTest]
@@ -113,21 +162,15 @@ namespace AlmostDelivered.Tests.PlayMode
         {
             yield return EditorSceneManager.LoadSceneAsyncInPlayMode(HubPath, new LoadSceneParameters(LoadSceneMode.Single));
 
-            var gate = Object.FindObjectOfType<HubDeploymentGate>();
-            var player = GameObject.Find("Player");
-            var controller = player.GetComponent<CharacterController>();
-            controller.enabled = false;
-            player.transform.position = gate.transform.position;
-            controller.enabled = true;
-            controller.Move(Vector3.zero);
-            Physics.SyncTransforms();
-            yield return new WaitForFixedUpdate();
-
-            Assert.That(gate.CanLaunch, Is.True);
-            gate.RequestLaunch();
-            yield return WaitForScene(GameSceneFlow.MissionPrototypeScene);
+            yield return DepartThroughTeleporter();
 
             Assert.That(GameObject.Find("Player").GetComponent<MissionPlayerController>(), Is.Not.Null);
+            var healing = GameObject.Find("Player").GetComponent<PlayerHealingController>();
+            Assert.That(healing, Is.Not.Null);
+            Assert.That(healing.Remaining, Is.EqualTo(healing.Capacity));
+            Assert.That(GameObject.Find("Healing Syringe HUD"), Is.Not.Null);
+            Assert.That(GameObject.Find("Player").GetComponent<RangedAttackController>().Damage, Is.EqualTo(10f));
+            Assert.That(GameObject.Find("Player").GetComponent<MeleeAttackController>().Damage, Is.EqualTo(46f));
             Assert.That(GameObject.Find("Player").transform.Find("Weapon Settings/Revolver")
                 .GetComponent<RevolverStats>(), Is.Not.Null);
             Assert.That(GameObject.Find("Payload"), Is.Not.Null);
@@ -162,16 +205,7 @@ namespace AlmostDelivered.Tests.PlayMode
             station.CloseMenu();
             Assert.That(player.GetComponent<HubPlayerController>().IsInputLocked, Is.False);
 
-            var gate = Object.FindObjectOfType<HubDeploymentGate>();
-            controller.enabled = false;
-            player.transform.position = gate.transform.position;
-            controller.enabled = true;
-            controller.Move(Vector3.zero);
-            Physics.SyncTransforms();
-            yield return new WaitForFixedUpdate();
-            Assert.That(gate.CanLaunch, Is.True);
-            gate.RequestLaunch();
-            yield return WaitForScene(GameSceneFlow.MissionPrototypeScene);
+            yield return DepartThroughTeleporter();
             yield return null;
 
             var missionPlayer = GameObject.Find("Player");
@@ -192,17 +226,7 @@ namespace AlmostDelivered.Tests.PlayMode
             yield return null;
             AssertRifleHud("20/20");
 
-            var gate = Object.FindObjectOfType<HubDeploymentGate>();
-            var controller = player.GetComponent<CharacterController>();
-            controller.enabled = false;
-            player.transform.position = gate.transform.position;
-            controller.enabled = true;
-            controller.Move(Vector3.zero);
-            Physics.SyncTransforms();
-            yield return new WaitForFixedUpdate();
-            Assert.That(gate.CanLaunch, Is.True);
-            gate.RequestLaunch();
-            yield return WaitForScene(GameSceneFlow.MissionPrototypeScene);
+            yield return DepartThroughTeleporter();
             yield return null;
             AssertRifleHud("20/20");
 
@@ -244,11 +268,13 @@ namespace AlmostDelivered.Tests.PlayMode
 
             PlayerWeaponLoadout.Select(PlayerWeaponType.Ranged);
             hubController.SetWeaponType(PlayerWeaponType.Ranged);
+            Assert.That(player.GetComponent<RangedAttackController>().Damage, Is.EqualTo(10f));
             Assert.That(hubController.AimAndFire(aimPoint, Time.time, .1f), Is.True);
             Assert.That(GameObject.Find("Hub Projectile Template (Shot)"), Is.Not.Null);
 
             PlayerWeaponLoadout.Select(PlayerWeaponType.Melee);
             hubController.SetWeaponType(PlayerWeaponType.Melee);
+            Assert.That(player.GetComponent<MeleeAttackController>().Damage, Is.EqualTo(46f));
             Assert.That(player.GetComponent<RangedAttackController>().enabled, Is.False);
             Assert.That(player.GetComponent<MeleeAttackController>().enabled, Is.True);
             Assert.That(hubController.AimAndFire(aimPoint, Time.time, .1f), Is.True);
@@ -335,10 +361,41 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(revolverMuzzle.Find("Muzzle Flash").localPosition.z, Is.GreaterThan(.25f));
         }
 
+        private static IEnumerator DepartThroughTeleporter()
+        {
+            var flow = Object.FindObjectOfType<HubDepartureFlow>();
+            var player = GameObject.Find("Player");
+            Assert.That(flow, Is.Not.Null);
+            flow.SelectCargoRecovery();
+            MovePlayerTo(player, ReadyButtonPlayerPosition());
+            yield return null;
+            flow.ToggleLocalReady();
+            Assert.That(flow.IsOpen, Is.True);
+            MovePlayerTo(player, HubDepartureFlow.PortalCenter);
+            yield return WaitForScene(GameSceneFlow.MissionPrototypeScene);
+        }
+
+        private static void MovePlayerTo(GameObject player, Vector3 position)
+        {
+            var controller = player.GetComponent<CharacterController>();
+            controller.enabled = false;
+            player.transform.position = position;
+            controller.enabled = true;
+            controller.Move(Vector3.zero);
+            Physics.SyncTransforms();
+        }
+
+        private static Vector3 ReadyButtonPlayerPosition()
+        {
+            var button = Object.FindObjectOfType<HubReadyButton>().transform.position;
+            return new Vector3(button.x, 1f, button.z + .16f);
+        }
+
         private static IEnumerator WaitForScene(string sceneName)
         {
-            var framesRemaining = 120;
-            while (SceneManager.GetActiveScene().name != sceneName && framesRemaining-- > 0)
+            var deadline = Time.realtimeSinceStartup + 10f;
+            while (SceneManager.GetActiveScene().name != sceneName &&
+                   Time.realtimeSinceStartup < deadline)
             {
                 yield return null;
             }

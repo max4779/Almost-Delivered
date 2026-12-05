@@ -93,42 +93,106 @@ namespace AlmostDelivered.Gameplay.Payload
                 return;
             }
             if (surgePending) TryStartSurge();
+            if (MissionPauseMenu.Instance != null && MissionPauseMenu.Instance.IsOpen) return;
+            if (Input.GetKeyDown(KeyCode.E)) TryInteract(player);
+        }
+
+        public bool TryInteract(Transform actor)
+        {
+            if (mission == null || !mission.IsAuthority || actor == null || payload == null) return false;
+            var phase = mission.Snapshot.Phase;
             if (phase == PayloadMissionPhase.Recovering || phase == PayloadMissionPhase.Activating ||
-                phase == PayloadMissionPhase.Deploying || !Input.GetKeyDown(KeyCode.E)) return;
-            var health = player.GetComponent<ActorHealth>();
-            if (health != null && health.IsDead) return;
+                phase == PayloadMissionPhase.Deploying || phase == PayloadMissionPhase.Completed ||
+                phase == PayloadMissionPhase.Failed || phase == PayloadMissionPhase.EvacuationTravel ||
+                phase == PayloadMissionPhase.EvacuationDefense || phase == PayloadMissionPhase.Escaped)
+                return false;
+            var health = actor.GetComponent<ActorHealth>();
+            if (health != null && health.IsDead) return false;
 
             for (var index = 0; index < Count; index++)
             {
                 if (placements[index].kind != SideMissionKind.BonusCargo) continue;
                 if (states[index] == SideMissionState.Available &&
-                    HorizontalDistance(player.position, placements[index].position) <= 3f)
+                    HorizontalDistance(actor.position, placements[index].position) <= 3f)
                 {
                     states[index] = SideMissionState.Carrying;
                     if (index < siteMarkers.Length && siteMarkers[index] != null)
                         siteMarkers[index].SetActive(false);
                     if (index < objectiveViews.Length && objectiveViews[index] != null)
                     {
-                        objectiveViews[index].transform.SetParent(player, false);
+                        objectiveViews[index].transform.SetParent(actor, false);
                         objectiveViews[index].transform.localPosition = new Vector3(-.7f, 1.3f, -.4f);
                         objectiveViews[index].transform.localScale = Vector3.one * .65f;
                     }
-                    return;
+                    return true;
                 }
                 if (states[index] == SideMissionState.Carrying &&
-                    HorizontalDistance(player.position, payload.position) <= mission.CargoInteractionRadius)
+                    HorizontalDistance(actor.position, payload.position) <= mission.CargoInteractionRadius &&
+                    (index >= objectiveViews.Length || objectiveViews[index] == null ||
+                     objectiveViews[index].transform.parent == actor))
                 {
                     states[index] = SideMissionState.Completed;
                     bonusCargoCount++;
-                    ObjectiveCompleted?.Invoke(index, placements[index].kind);
                     if (index < objectiveViews.Length && objectiveViews[index] != null)
                     {
-                        objectiveViews[index].transform.SetParent(payload, false);
-                        objectiveViews[index].transform.localPosition = new Vector3(-1.05f, 1.5f, -.4f);
-                        objectiveViews[index].transform.localRotation = Quaternion.identity;
-                        objectiveViews[index].transform.localScale = Vector3.one * .8f;
+                        var convoy = payload.GetComponent<CargoTrailerConvoy>();
+                        if (convoy == null) convoy = payload.gameObject.AddComponent<CargoTrailerConvoy>();
+                        convoy.Configure(mission);
+                        convoy.Attach(objectiveViews[index]);
                     }
-                    return;
+                    ObjectiveCompleted?.Invoke(index, placements[index].kind);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public int[] CaptureNetworkStates()
+        {
+            var result = new int[states.Length];
+            for (var index = 0; index < states.Length; index++) result[index] = (int)states[index];
+            return result;
+        }
+
+        public Vector3[] CaptureNetworkObjectivePositions()
+        {
+            var result = new Vector3[Count];
+            for (var index = 0; index < result.Length; index++)
+                result[index] = index < objectiveViews.Length && objectiveViews[index] != null
+                    ? objectiveViews[index].transform.position : placements[index].position;
+            return result;
+        }
+
+        public void ApplyNetworkStates(int[] values, Vector3[] positions)
+        {
+            if (values == null || positions == null || values.Length != Count ||
+                positions.Length != Count) return;
+            for (var index = 0; index < Count; index++)
+            {
+                if (!Enum.IsDefined(typeof(SideMissionState), values[index])) continue;
+                var next = (SideMissionState)values[index];
+                if (states[index] != next)
+                {
+                    states[index] = next;
+                    if (index < siteMarkers.Length && siteMarkers[index] != null)
+                        siteMarkers[index].SetActive(next == SideMissionState.Available);
+                    if (next == SideMissionState.Completed &&
+                        placements[index].kind == SideMissionKind.BonusCargo &&
+                        index < objectiveViews.Length && objectiveViews[index] != null)
+                    {
+                        bonusCargoCount++;
+                        var convoy = payload.GetComponent<CargoTrailerConvoy>() ??
+                            payload.gameObject.AddComponent<CargoTrailerConvoy>();
+                        convoy.Configure(mission);
+                        convoy.Attach(objectiveViews[index]);
+                    }
+                }
+                if (next == SideMissionState.Carrying && index < objectiveViews.Length &&
+                    objectiveViews[index] != null)
+                {
+                    objectiveViews[index].transform.SetParent(null, true);
+                    objectiveViews[index].transform.position = positions[index];
+                    objectiveViews[index].transform.localScale = Vector3.one * .65f;
                 }
             }
         }

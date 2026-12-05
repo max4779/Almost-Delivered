@@ -79,6 +79,7 @@ MonoBehaviour:
   motionSource: {fileID: 0}
   hovering: 0
   firearmReady: 0
+  shieldReady: 0
 --- !u!114 &4376428973685604321
 MonoBehaviour:
   m_ObjectHideFlags: 0

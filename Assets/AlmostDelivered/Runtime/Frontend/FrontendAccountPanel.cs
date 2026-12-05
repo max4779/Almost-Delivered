@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Text;
+using AlmostDelivered.Gameplay.Support;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
@@ -75,7 +76,7 @@ namespace AlmostDelivered.Frontend
             passwordInput.text = string.Empty;
             message.text = "";
             heading.text = registering ? "승무원 등록" : "승무원 로그인";
-            submitLabel.text = registering ? "계정 만들고 시작" : "로그인하고 시작";
+            submitLabel.text = registering ? "계정 만들기" : "로그인";
             emailInput.ActivateInputField();
         }
 
@@ -143,13 +144,19 @@ namespace AlmostDelivered.Frontend
                     submitButton.interactable = true;
                     yield break;
                 }
+                if (registering && reply.progress.walletVersion < 1)
+                {
+                    reply.progress.credits = new LocalPlayerSupportStore()
+                        .Load(LocalPlayerAccount.CurrentAccountId);
+                    reply.progress.walletVersion = 1;
+                }
                 FrontendAccountSession.Remember(reply.accountId, reply.token, reply.progress);
             }
             passwordInput.text = string.Empty;
             RefreshAccountStatus();
             busy = false;
             submitButton.interactable = true;
-            GameSceneFlow.LoadDepartureHub();
+            Close();
         }
 
         public void SignOut()

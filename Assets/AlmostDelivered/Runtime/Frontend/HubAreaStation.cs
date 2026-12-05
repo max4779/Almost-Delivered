@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace AlmostDelivered.Frontend
 {
-    public enum HubAreaType { Traits, MissionTerminal }
+    public enum HubAreaType { Traits, MissionTerminal, CargoPreparation }
 
     [RequireComponent(typeof(Collider))]
     public sealed class HubAreaStation : MonoBehaviour
@@ -11,9 +11,12 @@ namespace AlmostDelivered.Frontend
         [SerializeField] private HubAreaType areaType;
         [SerializeField] private TextMesh prompt;
         [SerializeField] private HubTraitMenu traitMenu;
+        [SerializeField] private HubWeaponStation cargoStation;
         [SerializeField] private GameObject informationPanel;
         private readonly HashSet<HubPlayerController> occupants = new HashSet<HubPlayerController>();
         private HubPlayerController activePlayer;
+        private HubWeaponStation hudStation;
+        private GameObject missionSign;
 
         public HubAreaType AreaType => areaType;
         public bool CanInteract => LocalOccupant != null;
@@ -37,7 +40,9 @@ namespace AlmostDelivered.Frontend
         }
         public bool IsMenuOpen => areaType == HubAreaType.Traits
             ? traitMenu != null && traitMenu.IsOpen
-            : informationPanel != null && informationPanel.activeSelf;
+            : areaType == HubAreaType.CargoPreparation
+                ? cargoStation != null && cargoStation.IsCargoMenuOpen
+                : informationPanel != null && informationPanel.activeSelf;
 
         public void Configure(HubAreaType type, TextMesh promptText)
         {
@@ -48,6 +53,7 @@ namespace AlmostDelivered.Frontend
         }
 
         public void BindTraitMenu(HubTraitMenu menu) => traitMenu = menu;
+        public void BindCargoStation(HubWeaponStation station) => cargoStation = station;
 
         public void BindInformationPanel(GameObject panel)
         {
@@ -57,8 +63,8 @@ namespace AlmostDelivered.Frontend
 
         private void Update()
         {
-            if (prompt != null && prompt.gameObject.activeSelf != CanInteract)
-                prompt.gameObject.SetActive(CanInteract);
+            if (prompt != null && prompt.gameObject.activeSelf != (CanInteract && !IsMenuOpen))
+                prompt.gameObject.SetActive(CanInteract && !IsMenuOpen);
             if (IsMenuOpen && Input.GetKeyDown(KeyCode.Escape)) Close();
             else if (CanInteract && LocalOccupant != null && !LocalOccupant.IsInputLocked &&
                      Input.GetKeyDown(KeyCode.E)) Open();
@@ -74,10 +80,22 @@ namespace AlmostDelivered.Frontend
                 traitMenu.Open();
                 return traitMenu.IsOpen;
             }
+            if (areaType == HubAreaType.CargoPreparation)
+            {
+                if (cargoStation == null) return false;
+                return cargoStation.OpenCargoMenu(player);
+            }
             if (informationPanel == null) return false;
             informationPanel.SetActive(true);
             activePlayer = player;
             activePlayer.SetInputLocked(true);
+            if (hudStation == null) hudStation = FindObjectOfType<HubWeaponStation>();
+            hudStation?.CoverHubHud();
+            if (missionSign == null) missionSign = transform.parent?.Find("작전 단말기")?.gameObject;
+            if (missionSign != null) missionSign.SetActive(false);
+            var camera = Camera.main != null ? Camera.main.GetComponent<QuarterViewCamera>() : null;
+            camera?.ShowStationView(new Vector3(-11.5f, 1.9f, -2.25f),
+                new Vector3(7.5f, 3.1f, 0f), 4.2f);
             return true;
         }
 
@@ -88,8 +106,17 @@ namespace AlmostDelivered.Frontend
                 if (traitMenu != null && traitMenu.IsOpen) traitMenu.Close();
                 return;
             }
+            if (areaType == HubAreaType.CargoPreparation)
+            {
+                cargoStation?.CloseCargoMenu();
+                return;
+            }
             if (informationPanel == null || !informationPanel.activeSelf) return;
             informationPanel.SetActive(false);
+            if (missionSign != null) missionSign.SetActive(true);
+            hudStation?.RestoreHubHud();
+            if (Camera.main != null)
+                Camera.main.GetComponent<QuarterViewCamera>()?.HideStationView();
             if (activePlayer != null) activePlayer.SetInputLocked(false);
             activePlayer = null;
         }
@@ -105,8 +132,9 @@ namespace AlmostDelivered.Frontend
             var player = other.GetComponentInParent<HubPlayerController>();
             if (player == null) return;
             occupants.Remove(player);
-            if (player == activePlayer || (areaType == HubAreaType.Traits &&
-                player.GetComponent<PlayerTraitProfile>()?.IsLocalOwner == true)) Close();
+            if (player == activePlayer || (areaType == HubAreaType.Traits ||
+                areaType == HubAreaType.CargoPreparation) &&
+                player.GetComponent<PlayerTraitProfile>()?.IsLocalOwner == true) Close();
             if (prompt != null) prompt.gameObject.SetActive(false);
         }
 

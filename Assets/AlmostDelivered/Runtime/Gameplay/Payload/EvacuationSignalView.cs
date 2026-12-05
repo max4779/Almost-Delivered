@@ -126,7 +126,9 @@ namespace AlmostDelivered.Gameplay.Payload
             flash.color = new Color(1f, .28f, .83f);
             flash.shadows = LightShadows.None;
 
-            audioSource = gameObject.GetComponent<AudioSource>() ?? gameObject.AddComponent<AudioSource>();
+            // Unity's destroyed-object null check is not honored by the ?? operator.
+            audioSource = gameObject.GetComponent<AudioSource>();
+            if (audioSource == null) audioSource = gameObject.AddComponent<AudioSource>();
             audioSource.playOnAwake = false;
             audioSource.spatialBlend = .7f;
             audioSource.minDistance = 5f;

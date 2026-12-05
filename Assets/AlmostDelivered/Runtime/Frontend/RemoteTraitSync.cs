@@ -111,7 +111,7 @@ namespace AlmostDelivered.Frontend
                     PlayerPrefs.SetString(TokenKey, token);
                     LocalPlayerAccount.UseCloudGuestAccount(reply.accountId);
                     if (profile != null)
-                        profile.ApplyServerSnapshot(reply.accountId, pendingSave ? profile.Progress : reply.progress);
+                        profile.ApplyServerSnapshot(reply.accountId, reply.progress);
                 }
                 if (revision == sentRevision)
                 {

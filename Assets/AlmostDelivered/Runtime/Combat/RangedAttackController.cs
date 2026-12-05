@@ -36,6 +36,7 @@ namespace AlmostDelivered.Combat
         public float MaximumRange => projectileSpeed * projectileLifetime;
         public float ShotNoiseRadius => shotNoiseRadius;
         public Transform Muzzle => muzzle;
+        public GameObject ProjectileTemplate => projectileTemplate;
         public event Action ShotFired;
         public event Action ReloadStarted;
 

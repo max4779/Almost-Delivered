@@ -31,20 +31,30 @@ namespace AlmostDelivered.Frontend
             if (currentWeapon != null)
                 currentWeapon.text = "현재 무기  ·  " + PlayerWeaponLoadout.DisplayName(PlayerWeaponLoadout.Selected);
             if (interactionHint == null) return;
+            var departure = HubDepartureFlow.Instance;
+            var cosmetics = HubCosmeticStation.Instance;
             if (weaponStation != null && weaponStation.IsMenuOpen)
-                interactionHint.text = "무기 카드를 클릭해 선택하세요  ·  ESC 닫기";
+                interactionHint.text = "무기 또는 캐릭터 특성을 선택하세요  ·  ESC 닫기";
+            else if (cosmetics != null && cosmetics.IsMenuOpen)
+                interactionHint.text = "색과 무늬를 선택하세요  ·  ESC 닫기";
             else if (traitStation != null && traitStation.IsMenuOpen)
-                interactionHint.text = "아래에서 위로 특성을 선택하세요  ·  ESC 닫기";
+                interactionHint.text = "화물 출격 장비를 준비하세요  ·  ESC 닫기";
             else if (missionTerminal != null && missionTerminal.IsMenuOpen)
-                interactionHint.text = "작전 정보를 확인하세요  ·  ESC 닫기";
+                interactionHint.text = "미션 카드를 선택하세요  ·  ESC 닫기";
             else if (weaponStation != null && weaponStation.CanSelect)
                 interactionHint.text = "E  장비 보관소 열기";
             else if (traitStation != null && traitStation.CanInteract)
-                interactionHint.text = "E  승무원 구역에서 특성 관리";
+                interactionHint.text = "E  전투 준비실에서 출격 장비 준비";
             else if (missionTerminal != null && missionTerminal.CanInteract)
-                interactionHint.text = "E  작전 단말기 열기";
+                interactionHint.text = "E  작전 단말기에서 미션 선택";
+            else if (cosmetics != null && cosmetics.CanInteract)
+                interactionHint.text = "E  외형 정비실에서 캐릭터와 화물 외형 변경";
+            else if (departure != null && departure.IsAtReadyButton)
+                interactionHint.text = departure.SelectedMissionId == 0
+                    ? "먼저 작전 단말기에서 미션을 선택하세요"
+                    : $"E  출격 준비 / 취소  ·  {departure.ReadyCount}/{departure.PartySize}명 준비";
             else if (deploymentGate != null && deploymentGate.CanLaunch)
-                interactionHint.text = "E  미션 출격";
+                interactionHint.text = "텔레포트에 진입하면 출발합니다";
             else
                 interactionHint.text = $"WASD 이동  ·  {PlayerInputBindings.DisplayName(PlayerAction.Sprint)} 달리기  ·  " +
                     $"{PlayerInputBindings.DisplayName(PlayerAction.Roll)} 구르기  ·  좌클릭 공격  ·  R 장전";

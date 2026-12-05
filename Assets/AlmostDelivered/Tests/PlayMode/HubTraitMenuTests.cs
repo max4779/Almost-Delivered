@@ -17,7 +17,7 @@ namespace AlmostDelivered.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator CrewAreaOpensBottomUpTraitsAndTerminalHasItsOwnInteraction()
+        public IEnumerator EquipmentOpensTraitsAndCargoAreaHasItsOwnInteraction()
         {
             var previous = SceneManager.GetActiveScene();
             yield return SceneManager.LoadSceneAsync(GameSceneFlow.DepartureHubScene, LoadSceneMode.Additive);
@@ -47,36 +47,35 @@ namespace AlmostDelivered.Tests.PlayMode
                     Assert.That(trigger, Is.Not.Null);
                     Assert.That(floor.GetComponent<Collider>(), Is.Null);
                     Assert.That(floor.transform.position.y, Is.EqualTo(.025f).Within(.001f));
-                    var colorBounds = floor.GetComponent<Renderer>().bounds;
-                    var interactionBounds = trigger.GetComponent<Collider>().bounds;
-                    Assert.That(colorBounds.min.x, Is.EqualTo(interactionBounds.min.x).Within(.01f));
-                    Assert.That(colorBounds.max.x, Is.EqualTo(interactionBounds.max.x).Within(.01f));
-                    Assert.That(colorBounds.min.z, Is.EqualTo(interactionBounds.min.z).Within(.01f));
-                    Assert.That(colorBounds.max.z, Is.EqualTo(interactionBounds.max.z).Within(.01f));
+                    Assert.That(floor.GetComponent<Renderer>().enabled, Is.False,
+                        "Interaction zones use painted lines instead of filled floor panels.");
                 }
+                Assert.That(GameObject.Find("Deployment Gate Trigger").transform.position.x,
+                    Is.EqualTo(HubDepartureFlow.PortalCenter.x).Within(.01f));
                 profile.BindLocalAccount("hub-ui-test", new MemoryStore());
                 Assert.That(GameObject.Find("Open Traits"), Is.Null);
                 menu.Open();
                 Assert.That(menu.IsOpen, Is.False);
-                for (var step = 0; step < 15; step++)
-                {
-                    player.Move(Vector2.right, .1f);
-                    yield return new WaitForFixedUpdate();
-                }
-                var crew = GameObject.Find("Crew Trait Trigger").GetComponent<HubAreaStation>();
-                Assert.That(crew.CanInteract, Is.True);
+                var equipment = GameObject.Find("Weapon Station Trigger").GetComponent<HubWeaponStation>();
+                var equipmentBounds = equipment.GetComponent<Collider>().bounds;
+                player.transform.position = new Vector3(equipmentBounds.center.x, 1f,
+                    equipmentBounds.center.z);
+                Physics.SyncTransforms();
+                equipment.SendMessage("OnTriggerEnter", player.GetComponent<CharacterController>());
+                Assert.That(equipment.CanSelect, Is.True);
                 remote = new GameObject("Remote Test Player", typeof(CharacterController),
                     typeof(HubPlayerController), typeof(PlayerTraitProfile));
-                remote.transform.position = new Vector3(4f, 1f, -7.2f);
+                remote.transform.position = new Vector3(11f, 1f, .8f);
                 remote.GetComponent<PlayerTraitProfile>().BindRemoteAccount("remote-test", new PlayerTraitProgress());
                 yield return null;
-                remote.GetComponent<HubPlayerController>().Move(Vector2.right, .5f);
-                yield return new WaitForFixedUpdate();
+                equipment.SendMessage("OnTriggerEnter", remote.GetComponent<CharacterController>());
                 Assert.That(remote.GetComponent<PlayerTraitProfile>().IsLocalOwner, Is.False);
-                Assert.That(crew.CanInteract, Is.True,
+                Assert.That(equipment.CanSelect, Is.True,
                     "A remote player entering the same area must not replace the local player.");
-                Assert.That(crew.Open(), Is.True);
+                Assert.That(equipment.OpenMenu(), Is.True);
+                equipment.OpenTraitMenu();
                 Assert.That(menu.IsOpen, Is.True);
+                Assert.That(GameObject.Find("Trait Card survival.syringe_pocket"), Is.Not.Null);
                 Assert.That(player.IsInputLocked, Is.True);
                 Assert.That(profile.Progress.AvailablePoints, Is.EqualTo(1));
                 Assert.That(profile.Progress.CanInvest("combat.counter"), Is.False);
@@ -90,12 +89,22 @@ namespace AlmostDelivered.Tests.PlayMode
                 Assert.That(menu.IsOpen, Is.False);
                 Assert.That(player.IsInputLocked, Is.False);
 
-                for (var step = 0; step < 36; step++)
-                {
-                    player.Move(new Vector2(-1f, .426f), .1f);
-                    yield return new WaitForFixedUpdate();
-                }
+                var crew = GameObject.Find("Crew Trait Trigger").GetComponent<HubAreaStation>();
+                var crewBounds = crew.GetComponent<Collider>().bounds;
+                player.transform.position = new Vector3(crewBounds.center.x, 1f, crewBounds.center.z);
+                Physics.SyncTransforms();
+                crew.SendMessage("OnTriggerEnter", player.GetComponent<CharacterController>());
+                Assert.That(crew.AreaType, Is.EqualTo(HubAreaType.CargoPreparation));
+                Assert.That(crew.Open(), Is.True);
+                Assert.That(crew.IsMenuOpen, Is.True);
+                crew.Close();
+                Assert.That(player.IsInputLocked, Is.False);
                 var terminal = GameObject.Find("Mission Terminal Trigger").GetComponent<HubAreaStation>();
+                var terminalBounds = terminal.GetComponent<Collider>().bounds;
+                player.transform.position = new Vector3(terminalBounds.center.x, 1f,
+                    terminalBounds.center.z);
+                Physics.SyncTransforms();
+                terminal.SendMessage("OnTriggerEnter", player.GetComponent<CharacterController>());
                 Assert.That(terminal.CanInteract, Is.True);
                 Assert.That(terminal.Open(), Is.True);
                 Assert.That(terminal.IsMenuOpen, Is.True);

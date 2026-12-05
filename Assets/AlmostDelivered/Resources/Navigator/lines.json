@@ -1,0 +1,79 @@
+{
+  "lines": [
+    {
+      "id": "PlanetCivic",
+      "text": "시민권 구역입니다. 이곳의 양갱인간은 시민으로 인정됩니다. 회사 운송로를 차단하는 무장 분파가 있으니 화물을 찾으세요.",
+      "priority": 1
+    },
+    {
+      "id": "PlanetQuarry",
+      "text": "자산 회수 구역입니다. 현지 법률은 양갱인간을 회사 자산으로 분류합니다. 광산 해방단보다 먼저 화물을 확보하세요.",
+      "priority": 1
+    },
+    {
+      "id": "PlanetIcePort",
+      "text": "임시 권리 구역입니다. 권리는 인정됐지만 비상조치로 시행이 제한됩니다. 봉쇄된 물류항에서 화물을 찾아주세요.",
+      "priority": 1
+    },
+    {
+      "id": "MissionStart",
+      "text": "배송 관제입니다. 분실 화물을 찾아 가동해 주세요. 행성의 주민들은 협조적이지 않습니다.",
+      "priority": 1
+    },
+    {
+      "id": "CargoOnline",
+      "text": "화물 가동 확인. 목적지로 자동 이동합니다. 연료가 떨어지면 셀을 확보해 주세요.",
+      "priority": 1
+    },
+    {
+      "id": "HeavyWave",
+      "text": "경고. 대규모 적 병력이 접근 중입니다. 화물을 중심으로 방어하세요.",
+      "priority": 3
+    },
+    {
+      "id": "CargoCritical",
+      "text": "경고. 화물 외피가 한계에 가깝습니다. 수리가 가능한 직원은 즉시 화물로 복귀하세요.",
+      "priority": 4
+    },
+    {
+      "id": "BonusNearby",
+      "text": "근처에 추가 화물이 있습니다. 회수하면 보상이 늘어납니다. 선택은 자유입니다.",
+      "priority": 1
+    },
+    {
+      "id": "CommanderNearby",
+      "text": "근처에 적 지휘관이 있습니다. 처치는 선택 사항입니다. 제거 후에는 적들이 화물로 몰릴 수 있습니다.",
+      "priority": 1
+    },
+    {
+      "id": "FuelEmpty",
+      "text": "화물 연료가 소진됐습니다. 근처 연료 셀을 찾아 보충해 주세요.",
+      "priority": 2
+    },
+    {
+      "id": "Evacuate",
+      "text": "화물 손실. 배송 임무는 실패했습니다. 표시된 탈출 지점으로 이동하세요.",
+      "priority": 4
+    },
+    {
+      "id": "DefendExtraction",
+      "text": "구조 신호가 전송됐습니다. 수송선이 도착할 때까지 탈출 지점을 방어하세요.",
+      "priority": 3
+    },
+    {
+      "id": "CargoCriticalSarcasm",
+      "text": "화물 상태가 세 번째로 위험합니다. 이번에는 호위 대신 고장 접수로 처리할까요?",
+      "priority": 4
+    },
+    {
+      "id": "PlayerCritical",
+      "text": "주의. 생체 신호가 위험 수준입니다. 엄폐하고 생존을 우선하세요.",
+      "priority": 4
+    },
+    {
+      "id": "PlayerCriticalSarcasm",
+      "text": "또 생체 신호가 위험합니다. 화물보다 먼저 반품될 계획이신가요?",
+      "priority": 4
+    }
+  ]
+}

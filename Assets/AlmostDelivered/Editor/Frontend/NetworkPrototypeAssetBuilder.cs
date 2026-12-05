@@ -49,7 +49,6 @@ namespace AlmostDelivered.Editor.Frontend
         {
             try
             {
-                Build();
                 var output = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                     "AlmostDeliveredNetworkSmoke", "AlmostDelivered.exe");
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output));

@@ -105,7 +105,7 @@ namespace AlmostDelivered.Tests.PlayMode
         }
 
         [Test]
-        public void BrokenCargoStopsEscortAndHoldingERepairsIt()
+        public void FirstCargoSectionBreakSwitchesToHealthySection()
         {
             var integrity = payload.AddComponent<CargoIntegrity>();
             var controller = NewController();
@@ -116,20 +116,17 @@ namespace AlmostDelivered.Tests.PlayMode
             var stoppedAt = controller.Snapshot.RouteDistance;
 
             integrity.ApplyDamage(integrity.MaximumHealth);
+            Assert.That(integrity.IsBroken, Is.False);
+            Assert.That(integrity.CurrentHealth, Is.EqualTo(integrity.MaximumHealth));
+            Assert.That(controller.Snapshot.CargoDestructions, Is.EqualTo(1));
             player.transform.position = payload.transform.position;
             Physics.SyncTransforms();
             controller.Tick(1f);
-            Assert.That(integrity.IsBroken, Is.True);
-            Assert.That(controller.Snapshot.RouteDistance, Is.EqualTo(stoppedAt));
-
-            controller.Tick(2f, true);
-            Assert.That(integrity.IsBroken, Is.False);
-            Assert.That(integrity.CurrentHealth, Is.EqualTo(80f).Within(.001f));
             Assert.That(controller.Snapshot.RouteDistance, Is.GreaterThan(stoppedAt));
         }
 
         [Test]
-        public void ThirdDistinctCargoDestructionFailsMissionAndPreventsRepair()
+        public void ThirdDistinctCargoDestructionStartsEvacuationAndPreventsRepair()
         {
             var integrity = payload.AddComponent<CargoIntegrity>();
             var controller = NewController();
@@ -154,7 +151,7 @@ namespace AlmostDelivered.Tests.PlayMode
                 }
             }
 
-            Assert.That(controller.Snapshot.Phase, Is.EqualTo(PayloadMissionPhase.Failed));
+            Assert.That(controller.Snapshot.Phase, Is.EqualTo(PayloadMissionPhase.EvacuationTravel));
             var healthAtFailure = integrity.CurrentHealth;
             controller.Tick(10f, true);
             Assert.That(integrity.CurrentHealth, Is.EqualTo(healthAtFailure));
@@ -206,11 +203,12 @@ namespace AlmostDelivered.Tests.PlayMode
             player.transform.position = payload.transform.position + Vector3.right * 4.6f;
             Physics.SyncTransforms();
             controller.Tick(1f, true);
-            Assert.That(integrity.CurrentHealth, Is.Zero);
+            Assert.That(integrity.CurrentHealth, Is.EqualTo(integrity.MaximumHealth));
+            Assert.That(controller.Snapshot.CargoDestructions, Is.EqualTo(1));
             player.transform.position = payload.transform.position + Vector3.right * 4.4f;
             Physics.SyncTransforms();
             controller.Tick(1f, true);
-            Assert.That(integrity.CurrentHealth, Is.EqualTo(40f).Within(.001f));
+            Assert.That(integrity.CurrentHealth, Is.EqualTo(integrity.MaximumHealth));
         }
 
         [Test]
@@ -358,6 +356,50 @@ namespace AlmostDelivered.Tests.PlayMode
             Physics.SyncTransforms();
             controller.Tick(8f);
             Assert.That(spawner.LivingEnemies.Count(mob => mob.WaveId < 0), Is.InRange(5, 8));
+        }
+
+        [Test]
+        public void PartyRelaySignalPausesBeforeTheLocalCheckpointFinishes()
+        {
+            var originalScale = Time.timeScale;
+            try
+            {
+                var controller = NewController();
+                controller.Configure(true, 481, Bounds(), player.transform, payload.transform,
+                    null, null, 10f, 0f, 4.5f, enableRelayChoices: true);
+                controller.OpenPartyRelayChoice(1);
+                Assert.That(controller.IsRelayChoicePending, Is.True);
+                Assert.That(Time.timeScale, Is.Zero);
+                controller.ApplyPartyRelayChoice(1, "overdrive");
+                Assert.That(controller.IsRelayChoicePending, Is.False);
+                Assert.That(Time.timeScale, Is.EqualTo(originalScale));
+            }
+            finally { Time.timeScale = originalScale; }
+        }
+
+        [Test]
+        public void RelayChoicePausesImmediatelyUntilTheChoiceIsApplied()
+        {
+            var originalScale = Time.timeScale;
+            var otherPauseOwner = new object();
+            try
+            {
+                var controller = ReachFirstRelayChoice(out _);
+                Assert.That(controller.IsRelayChoicePending, Is.True);
+                Assert.That(Time.timeScale, Is.Zero);
+
+                AlmostDelivered.Gameplay.MissionSimulationPause.Acquire(otherPauseOwner);
+                Assert.That(controller.ChooseRelayOption("overdrive"), Is.True);
+                Assert.That(Time.timeScale, Is.Zero,
+                    "Another open menu must keep the simulation paused.");
+                AlmostDelivered.Gameplay.MissionSimulationPause.Release(otherPauseOwner);
+                Assert.That(Time.timeScale, Is.EqualTo(originalScale));
+            }
+            finally
+            {
+                AlmostDelivered.Gameplay.MissionSimulationPause.Release(otherPauseOwner);
+                Time.timeScale = originalScale;
+            }
         }
 
         [Test]

@@ -109,7 +109,8 @@ namespace AlmostDelivered.Gameplay
         {
             if (controlsText != null)
                 controlsText.text = $"WASD 이동  |  {PlayerInputBindings.DisplayName(PlayerAction.Sprint)} 달리기  |  " +
-                    $"{PlayerInputBindings.DisplayName(PlayerAction.Roll)} 구르기  |  좌클릭 공격  |  R 장전  |  E 상호작용  |  ESC 귀환";
+                    $"{PlayerInputBindings.DisplayName(PlayerAction.Roll)} 구르기  |  " +
+                    $"{PlayerInputBindings.DisplayName(PlayerAction.Heal)} 응급 주사  |  좌클릭 공격  |  R 장전  |  E 상호작용  |  ESC 메뉴";
             if (playerHealthText != null && playerHealth != null)
                 playerHealthText.text = $"PLAYER  {Mathf.CeilToInt(playerHealth.CurrentHealth)} / {Mathf.CeilToInt(playerHealth.MaxHealth)}";
             if (bossCountText != null)

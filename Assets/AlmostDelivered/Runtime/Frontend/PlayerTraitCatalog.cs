@@ -15,9 +15,11 @@ namespace AlmostDelivered.Frontend
         public readonly float LaterRankBonus;
         public readonly string RequiredTraitId;
         public readonly int RequiredRank;
+        public readonly int MaxRank;
 
         public PlayerTraitDefinition(string id, PlayerTraitCategory category, string name, string description,
-            float firstRankBonus, float laterRankBonus, string requiredTraitId = null, int requiredRank = 0)
+            float firstRankBonus, float laterRankBonus, string requiredTraitId = null,
+            int requiredRank = 0, int maxRank = 5)
         {
             Id = id;
             Category = category;
@@ -27,6 +29,7 @@ namespace AlmostDelivered.Frontend
             LaterRankBonus = laterRankBonus;
             RequiredTraitId = requiredTraitId;
             RequiredRank = requiredRank;
+            MaxRank = maxRank;
         }
     }
 
@@ -46,6 +49,9 @@ namespace AlmostDelivered.Frontend
                 "combat.cargo_fire", 3),
             new PlayerTraitDefinition("survival.armor", PlayerTraitCategory.Survival,
                 "강화 외골격", "최대 체력 +20%, 이후 랭크마다 +5%p", .20f, .05f),
+            new PlayerTraitDefinition("survival.syringe_pocket", PlayerTraitCategory.Survival,
+                "예비 주사 포켓", "출격 주사와 최대 소지량 +1", 1f, 0f,
+                "survival.armor", 2, 1),
             new PlayerTraitDefinition("survival.mobility", PlayerTraitCategory.Survival,
                 "기동 전문가", "스태미나 회복 +20%, 이후 랭크마다 +5%p", .20f, .05f,
                 "survival.armor", 3),
@@ -62,5 +68,30 @@ namespace AlmostDelivered.Frontend
                 if (string.Equals(definition.Id, id, StringComparison.Ordinal)) return definition;
             return null;
         }
+    }
+
+    public sealed class PlayerMilestoneTrait
+    {
+        public readonly int Level;
+        public readonly string Name;
+        public readonly string Description;
+
+        public PlayerMilestoneTrait(int level, string name, string description)
+        {
+            Level = level;
+            Name = name;
+            Description = description;
+        }
+    }
+
+    public static class PlayerMilestoneCatalog
+    {
+        public static readonly IReadOnlyList<PlayerMilestoneTrait> All = new[]
+        {
+            new PlayerMilestoneTrait(5, "확장 구급 키트", "출격 주사 최대 소지량 +1"),
+            new PlayerMilestoneTrait(10, "전투 집중", "모든 무기 피해 +25%"),
+            new PlayerMilestoneTrait(15, "숙련 운송반", "화물 속도와 수리량 +20%"),
+            new PlayerMilestoneTrait(20, "배송 보증", "임무마다 첫 화물 부위 파괴 1회 방지")
+        };
     }
 }

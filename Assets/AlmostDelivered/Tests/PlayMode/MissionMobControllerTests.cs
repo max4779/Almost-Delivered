@@ -137,7 +137,7 @@ namespace AlmostDelivered.Tests.PlayMode
         }
 
         [Test]
-        public void ShootingCargoAssaultMobAlertsNearbyAssaultMobsWithoutExclamations()
+        public void CargoDefenseDamageDoesNotStopAssaultWaveOrRevealPlayer()
         {
             var cargo = new GameObject("Cargo");
             var ally = Actor("Assault Ally", CombatTeamId.Enemy, Vector3.right * 3f);
@@ -154,12 +154,16 @@ namespace AlmostDelivered.Tests.PlayMode
 
                 mob.GetComponent<ActorHealth>().ApplyDamage(5f);
 
-                Assert.That(attacked.IsPursuingPlayer, Is.True);
-                Assert.That(nearby.IsPursuingPlayer, Is.True);
+                Assert.That(attacked.IsPursuingPlayer, Is.False);
+                Assert.That(nearby.IsPursuingPlayer, Is.False);
                 Assert.That(attacked.IsAlerted, Is.False);
                 Assert.That(nearby.IsAlerted, Is.False);
                 Assert.That(attacked.AlertIndicator, Is.Null);
                 Assert.That(nearby.AlertIndicator, Is.Null);
+                attacked.Tick(0f, .5f);
+                nearby.Tick(0f, .5f);
+                Assert.That(mob.transform.position.z, Is.GreaterThan(0f));
+                Assert.That(ally.transform.position.z, Is.GreaterThan(0f));
             }
             finally
             {

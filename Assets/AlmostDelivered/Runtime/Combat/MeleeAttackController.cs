@@ -8,7 +8,7 @@ namespace AlmostDelivered.Combat
     [RequireComponent(typeof(CombatTeam))]
     public sealed class MeleeAttackController : MonoBehaviour
     {
-        [SerializeField, Min(0f)] private float damage = 34f;
+        [SerializeField, Min(0f)] private float damage = 46f;
         [SerializeField, Min(.1f)] private float reach = 2.8f;
         [SerializeField, Range(1f, 360f)] private float arc = 140f;
         [SerializeField, Min(0f)] private float cooldown = .55f;

@@ -114,11 +114,11 @@ namespace AlmostDelivered.Gameplay.Payload
                 Mathf.Max(0, WaveBudget.maximumLivingScouts - livingScouts),
                 Mathf.Max(1, WaveBudget.tokensPerWave) / Mathf.Max(1, WaveBudget.scoutCost));
             if (count <= 0) return false;
-            LastReconDeployedCount = count;
-
+            var placements = new List<Vector3>(count);
+            var destinations = new List<Vector3>(count);
             for (var index = 0; index < count; index++)
             {
-                var id = nextScoutId++;
+                var id = nextScoutId + index;
                 var routeDistance = mission != null ? mission.Snapshot.RouteDistance : 0f;
                 var anchor = mission?.RoutePlan != null
                     ? mission.RoutePlan.EvaluateDistance(Mathf.Min(mission.RoutePlan.TotalLength,
@@ -126,8 +126,18 @@ namespace AlmostDelivered.Gameplay.Payload
                     : cargoPosition;
                 var position = FindCover(anchor, id + sequenceId);
                 var destination = FindCover(anchor + new Vector3(index == 0 ? -16f : 16f, 0f, 18f), id + 101);
+                if (waves != null && !waves.TryResolveReinforcementPosition(position, id, out position))
+                    return false;
+                placements.Add(position);
+                destinations.Add(destination);
+            }
+            LastReconDeployedCount = count;
+            for (var index = 0; index < count; index++)
+            {
+                var id = nextScoutId++;
+                var position = placements[index];
                 var scout = CreateScout(position, id);
-                scout.ConfigurePatrol(destination);
+                scout.ConfigurePatrol(destinations[index]);
                 scouts.Add(scout);
                 squad.RegisterMember(id, scout.GetComponent<ActorHealth>());
             }

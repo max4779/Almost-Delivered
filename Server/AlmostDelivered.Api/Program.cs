@@ -13,6 +13,7 @@ if (!string.IsNullOrWhiteSpace(credentialDirectory))
 }
 var app = builder.Build();
 var passwordHasher = new PasswordHasher<string>();
+app.MapMissionRewards();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/db", async (IConfiguration config, CancellationToken ct) =>
@@ -35,6 +36,8 @@ app.MapGet("/health/db", async (IConfiguration config, CancellationToken ct) =>
 app.MapPost("/v1/profiles/guest", async (ProfileProgress progress, IConfiguration config, CancellationToken ct) =>
 {
     if (!Valid(progress)) return Results.BadRequest(new { error = "invalid_progress" });
+    // A new cloud identity begins with server-issued resources. Local saves are not proof of earnings.
+    progress = new ProfileProgress(1, Array.Empty<ProfileRank>(), 30, 1);
     var accountId = "guest:" + Guid.NewGuid().ToString("N");
     var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     try
@@ -67,7 +70,7 @@ app.MapPost("/v1/auth/register", async (RegisterRequest input, IConfiguration co
     {
         await using var db = await OpenDatabase(config, ct);
         await using var transaction = await db.BeginTransactionAsync(ct);
-        var progress = new ProfileProgress(1, Array.Empty<ProfileRank>());
+        var progress = new ProfileProgress(1, Array.Empty<ProfileRank>(), 30, 1);
         if (ValidToken(input.GuestToken))
         {
             await using var guest = new MySqlCommand(
@@ -202,14 +205,57 @@ app.MapPut("/v1/profile", async (HttpRequest request, ProfileProgress progress,
     try
     {
         await using var db = await OpenDatabase(config, ct);
-        await using var command = new MySqlCommand(
-            "UPDATE player_profiles SET progress_json = @progress WHERE account_id IN (" +
-            "SELECT account_id FROM (SELECT account_id FROM player_profiles WHERE token_hash = UNHEX(@hash) " +
+        string? accountId;
+        await using (var account = new MySqlCommand(
+            "SELECT account_id FROM player_profiles WHERE token_hash = UNHEX(@hash) " +
             "UNION ALL SELECT account_id FROM account_sessions WHERE token_hash = UNHEX(@hash) " +
-            "AND expires_at > UTC_TIMESTAMP()) AS valid_account)", db);
-        command.Parameters.AddWithValue("@progress", JsonSerializer.Serialize(progress));
-        command.Parameters.AddWithValue("@hash", Hash(token));
-        return await command.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Results.Unauthorized();
+            "AND expires_at > UTC_TIMESTAMP() LIMIT 1", db))
+        {
+            account.Parameters.AddWithValue("@hash", Hash(token));
+            accountId = await account.ExecuteScalarAsync(ct) as string;
+        }
+        if (accountId == null) return Results.Unauthorized();
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        ProfileProgress? stored;
+        await using (var load = new MySqlCommand(
+            "SELECT progress_json FROM player_profiles WHERE account_id = @account FOR UPDATE", db, transaction))
+        {
+            load.Parameters.AddWithValue("@account", accountId);
+            var json = await load.ExecuteScalarAsync(ct) as string;
+            stored = json == null ? null : JsonSerializer.Deserialize<ProfileProgress>(json);
+        }
+        if (stored == null) return Results.NotFound();
+        if (progress.Credits > (stored.Credits ?? 30))
+            return Results.Conflict(new { error = "server_awards_credits" });
+        var paidIds = stored.PaidMissionIds ?? Array.Empty<string>();
+        var staleAfterAward = paidIds.Except(progress.PaidMissionIds ?? Array.Empty<string>(),
+            StringComparer.Ordinal).Any();
+        var minimumPurchaseCost = Math.Max(0, progress.PreparedTurrets - stored.PreparedTurrets) * 10 +
+            Math.Max(0, progress.PreparedShields - stored.PreparedShields) * 10 +
+            Math.Max(0, progress.PreparedCargoShields - stored.PreparedCargoShields) * 10 +
+            (progress.PreparedFuelPack && !stored.PreparedFuelPack ? 40 : 0);
+        if (staleAfterAward && minimumPurchaseCost > 0)
+            return Results.Conflict(new { error = "refresh_before_purchase" });
+        var allowedCredits = staleAfterAward ? stored.Credits : progress.Credits;
+        if ((stored.Credits ?? 30) - (allowedCredits ?? 0) < minimumPurchaseCost)
+            return Results.Conflict(new { error = "insufficient_purchase_payment" });
+        progress = progress with
+        {
+            Level = stored.Level,
+            Credits = allowedCredits,
+            WalletVersion = 1,
+            PaidMissionIds = paidIds
+        };
+        if (!Valid(progress)) return Results.Conflict(new { error = "profile_out_of_date" });
+        await using (var save = new MySqlCommand(
+            "UPDATE player_profiles SET progress_json = @progress WHERE account_id = @account", db, transaction))
+        {
+            save.Parameters.AddWithValue("@progress", JsonSerializer.Serialize(progress));
+            save.Parameters.AddWithValue("@account", accountId);
+            await save.ExecuteNonQueryAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
     }
     catch (Exception e) when (e is MySqlException or InvalidOperationException or TimeoutException)
     {
@@ -266,9 +312,17 @@ static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Convert.
 
 static bool Valid(ProfileProgress progress)
 {
-    if (progress.Level is < 1 or > 20 || progress.Ranks == null || progress.Ranks.Length > 6) return false;
+    if (progress.Level is < 1 or > 20 || progress.Ranks == null || progress.Ranks.Length > 7 ||
+        progress.WalletVersion != 1 || progress.Credits is null or < 0 or > 1000000 ||
+        progress.PreparedTurrets is < 0 or > 2 || progress.PreparedShields is < 0 or > 9 ||
+        progress.PreparedCargoShields is < 0 or > 1 ||
+        progress.PaidMissionIds is { Length: > 64 }) return false;
+    if (progress.PaidMissionIds != null &&
+        (progress.PaidMissionIds.Any(id => !Guid.TryParseExact(id, "N", out _)) ||
+         progress.PaidMissionIds.Distinct(StringComparer.Ordinal).Count() != progress.PaidMissionIds.Length))
+        return false;
     var known = new HashSet<string> { "combat.cargo_fire", "combat.counter", "survival.armor",
-        "survival.mobility", "escort.lead", "escort.repair" };
+        "survival.syringe_pocket", "survival.mobility", "escort.lead", "escort.repair" };
     var ranks = new Dictionary<string, int>();
     foreach (var entry in progress.Ranks)
         if (entry == null || !known.Contains(entry.Id) || entry.Rank is < 1 or > 5 ||
@@ -278,11 +332,16 @@ static bool Valid(ProfileProgress progress)
         if (ranks.Where(item => item.Key.StartsWith(category, StringComparison.Ordinal)).Sum(item => item.Value) > 10)
             return false;
     return (!ranks.ContainsKey("combat.counter") || ranks.GetValueOrDefault("combat.cargo_fire") >= 3) &&
+        (!ranks.ContainsKey("survival.syringe_pocket") || ranks.GetValueOrDefault("survival.armor") >= 2 &&
+         ranks["survival.syringe_pocket"] == 1) &&
         (!ranks.ContainsKey("survival.mobility") || ranks.GetValueOrDefault("survival.armor") >= 3) &&
         (!ranks.ContainsKey("escort.repair") || ranks.GetValueOrDefault("escort.lead") >= 3);
 }
 
-record ProfileProgress(int Level, ProfileRank[] Ranks);
+record ProfileProgress(int Level, ProfileRank[] Ranks, int? Credits = null,
+    int WalletVersion = 0, int PreparedTurrets = 0, int PreparedShields = 0,
+    int PreparedCargoShields = 0, bool PreparedFuelPack = false,
+    string[]? PaidMissionIds = null);
 record ProfileRank(string Id, int Rank);
 record ProfileReply(string AccountId, string? Token, ProfileProgress Progress);
 record RegisterRequest(string? Email, string? Password, string? GuestToken);

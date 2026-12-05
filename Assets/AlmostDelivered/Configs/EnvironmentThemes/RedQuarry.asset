@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 263361ec5286ad141b4c5fa9dc21495c, type: 3}
+  m_Name: RedQuarry
+  m_EditorClassIdentifier: 
+  displayName: "\uBD89\uC740 \uCC44\uAD74\uC9C0"
+  groundMaterial: {fileID: 2100000, guid: da7512c73cf4494468daca18c900707c, type: 2}
+  roadMaterial: {fileID: 2100000, guid: 0cf1b27e1f23f244a8f2534f7c474bb2, type: 2}
+  roadShoulderMaterial: {fileID: 2100000, guid: 2187cf3648454844dab9a8818a08df15, type: 2}
+  mapTheme: {fileID: 11400000, guid: 99a1e05219101a14fb1d863fdd0d1481, type: 2}

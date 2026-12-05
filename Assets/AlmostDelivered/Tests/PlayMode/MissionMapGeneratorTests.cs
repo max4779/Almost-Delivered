@@ -61,6 +61,25 @@ namespace AlmostDelivered.Tests.PlayMode
             Assert.That(second, Is.EqualTo(first));
         }
 
+        [Test]
+        public void OuterBoundaryExtendsGroundAndBlocksThePlayableEdge()
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            created.Add(floor);
+            floor.name = "Mission Floor";
+            var playable = new Rect(-12f, -10f, 24f, 20f);
+            generator.ConfigureOuterBoundary(playable, floor.GetComponent<Renderer>());
+            generator.Generate(11);
+
+            Assert.That(generator.VisualBoundary.width, Is.EqualTo(104f));
+            Assert.That(floor.transform.localScale.x, Is.EqualTo(104f));
+            Assert.That(floor.transform.localScale.z, Is.EqualTo(100f));
+            var west = generator.GeneratedRoot.Find("West impassable ridge");
+            Assert.That(west, Is.Not.Null);
+            Assert.That(west.GetComponent<Collider>().enabled, Is.True);
+            Assert.That(west.position.x, Is.LessThan(playable.xMin));
+        }
+
         [UnityTest]
         public IEnumerator ExtractionSiteAlternatesBetweenFortAndGraveyardAndKeepsCoverClear()
         {

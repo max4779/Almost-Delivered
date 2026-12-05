@@ -3,6 +3,7 @@ using AlmostDelivered.Combat;
 using AlmostDelivered.Frontend;
 using AlmostDelivered.Gameplay.Payload;
 using AlmostDelivered.Gameplay.Support;
+using AlmostDelivered.Networking;
 using UnityEngine;
 
 namespace AlmostDelivered.Gameplay
@@ -23,8 +24,18 @@ namespace AlmostDelivered.Gameplay
         private PlayerMobility mobility;
         private float verticalVelocity;
         private PayloadMissionController traitMission;
+        private PlayerHealingController healing;
 
         public PlayerWeaponType WeaponType => weaponType;
+        public int HealingCapacity => healing != null ? healing.Capacity : 2;
+        public int RemainingShields
+        {
+            get
+            {
+                var support = GetComponent<PlayerSupportController>();
+                return support != null && support.IsConfigured ? support.RemainingShields : -1;
+            }
+        }
 
         public void Configure(CharacterController controller, RangedAttackController attack, float speed)
         {
@@ -53,31 +64,31 @@ namespace AlmostDelivered.Gameplay
             traits.EnsureLocalAccount();
             RemoteTraitSync.Ensure().Attach(traits);
             SetWeaponType(PlayerWeaponLoadout.Selected);
-            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != GameSceneFlow.MissionPrototypeScene)
+            var cosmetics = CosmeticProfileStore.Load(LocalPlayerAccount.CurrentAccountId);
+            CosmeticVisuals.ApplyCharacter(gameObject, cosmetics);
+            CosmeticVisuals.ApplyCargo(GameObject.Find("Payload"), cosmetics);
+            if (!MissionPlanetCatalog.IsMissionScene(
+                    UnityEngine.SceneManagement.SceneManager.GetActiveScene().name))
                 return;
+            MissionPauseMenu.EnsureForScene();
             traitMission = FindObjectOfType<PayloadMissionController>();
             if (traitMission == null) return;
             traitMission.RegisterEscortPlayer(traits);
-            traitMission.PhaseChanged += OnTraitMissionPhaseChanged;
             var support = GetComponent<PlayerSupportController>() ??
                 gameObject.AddComponent<PlayerSupportController>();
             support.Configure(traits, traitMission, FindObjectOfType<SideMissionDirector>(),
                 FindObjectOfType<PayloadWaveSpawner>());
+            healing = GetComponent<PlayerHealingController>() ??
+                gameObject.AddComponent<PlayerHealingController>();
+            healing.Configure(traits, health, traitMission,
+                FindObjectOfType<SideMissionDirector>(), FindObjectOfType<FuelDepotDirector>());
         }
 
         private void OnDestroy()
         {
             if (traitMission == null) return;
-            traitMission.PhaseChanged -= OnTraitMissionPhaseChanged;
             var traits = GetComponent<PlayerTraitProfile>();
             if (traits != null) traitMission.UnregisterEscortPlayer(traits);
-        }
-
-        private void OnTraitMissionPhaseChanged(PayloadMissionPhase previous, PayloadMissionPhase current)
-        {
-            if (current != PayloadMissionPhase.Completed || traitMission == null || !traitMission.IsAuthority)
-                return;
-            GetComponent<PlayerTraitProfile>()?.GrantMissionLevel();
         }
 
         public void ConfigureMelee(MeleeAttackController attack)
@@ -105,7 +116,23 @@ namespace AlmostDelivered.Gameplay
 
         private void Update()
         {
+            var pauseMenu = MissionPauseMenu.Instance;
+            if (Input.GetKeyDown(KeyCode.Escape) &&
+                (pauseMenu == null || !pauseMenu.IsOpen))
+            {
+                if (pauseMenu != null && !pauseMenu.HandledEscapeThisFrame) pauseMenu.Open();
+                return;
+            }
+            if (pauseMenu != null && (pauseMenu.IsOpen || pauseMenu.HandledEscapeThisFrame)) return;
+            if (healing != null)
+            {
+                if (PlayerInputBindings.WasPressed(PlayerAction.Heal) &&
+                    healing.TryStartUse(Time.time))
+                    NetworkSession.Instance?.ReportMissionHeal();
+                healing.Tick(Time.time);
+            }
             if (Input.GetKeyDown(KeyCode.R)) Reload(Time.time);
+            if (Input.GetKeyDown(KeyCode.E)) NetworkSession.Instance?.ReportMissionInteract();
             MoveWithActions(new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")),
                 Time.deltaTime, PlayerInputBindings.IsHeld(PlayerAction.Sprint),
                 PlayerInputBindings.WasPressed(PlayerAction.Roll));
@@ -122,11 +149,14 @@ namespace AlmostDelivered.Gameplay
                     AimAt(aimPoint, Time.deltaTime);
             }
 
-            if (Input.GetKeyDown(KeyCode.Escape))
-                GameSceneFlow.LoadDepartureHub();
         }
 
-        public bool Reload(float now) => CanAct() && rangedAttack != null && rangedAttack.TryReload(now);
+        public bool Reload(float now)
+        {
+            if (!CanAct() || rangedAttack == null || !rangedAttack.TryReload(now)) return false;
+            NetworkSession.Instance?.ReportMissionReload();
+            return true;
+        }
 
         public bool Move(Vector2 input, float deltaTime) => MoveWithActions(input, deltaTime, false, false);
 
@@ -189,9 +219,11 @@ namespace AlmostDelivered.Gameplay
                 return false;
 
             AimAt(aimPoint, deltaTime);
-            if (weaponType == PlayerWeaponType.Melee)
-                return meleeAttack != null && meleeAttack.TryAttack(now, aimPoint - transform.position);
-            return rangedAttack != null && rangedAttack.TryFire(aimPoint, now);
+            var attacked = weaponType == PlayerWeaponType.Melee
+                ? meleeAttack != null && meleeAttack.TryAttack(now, aimPoint - transform.position)
+                : rangedAttack != null && rangedAttack.TryFire(aimPoint, now);
+            if (attacked) NetworkSession.Instance?.ReportMissionAttack(aimPoint, weaponType);
+            return attacked;
         }
 
         private bool TryGetMouseAim(out Vector3 aimPoint)

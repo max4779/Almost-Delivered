@@ -20,7 +20,12 @@ namespace AlmostDelivered.Frontend
         {
             var json = PlayerPrefs.GetString(Key(accountId), string.Empty);
             if (string.IsNullOrEmpty(json)) return new PlayerTraitProgress();
-            try { return JsonUtility.FromJson<PlayerTraitProgress>(json) ?? new PlayerTraitProgress(); }
+            try
+            {
+                var progress = JsonUtility.FromJson<PlayerTraitProgress>(json) ?? new PlayerTraitProgress();
+                if (!json.Contains("\"walletVersion\"")) progress.walletVersion = 0;
+                return progress;
+            }
             catch (Exception) { return new PlayerTraitProgress(); }
         }
 

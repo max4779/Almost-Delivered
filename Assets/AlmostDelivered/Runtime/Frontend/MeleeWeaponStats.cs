@@ -5,7 +5,7 @@ namespace AlmostDelivered.Frontend
 {
     public sealed class MeleeWeaponStats : MonoBehaviour
     {
-        public const float DefaultDamage = 34f;
+        public const float DefaultDamage = 46f;
 
         [SerializeField, Min(0f)] private float damage = DefaultDamage;
         [SerializeField, Min(.1f)] private float reach = 2.8f;

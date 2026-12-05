@@ -25,6 +25,7 @@ namespace AlmostDelivered.MapGeneration
     public sealed class MissionMapGenerator : MonoBehaviour
     {
         public const float ExtractionExclusionSize = 26f;
+        public const float OuterBoundaryMargin = 40f;
         private const float ExtractionVisualScale = 1.35f;
         public const string GeneratedRootName = "Generated Map";
 
@@ -37,12 +38,18 @@ namespace AlmostDelivered.MapGeneration
         [SerializeField, Min(0)] private int maxAttempts = 2400;
         [SerializeField] private MissionMapProtectedZone[] protectedZones = Array.Empty<MissionMapProtectedZone>();
         [SerializeField] private bool randomizeOnStart = true;
+        [SerializeField] private bool generateOuterBoundary;
+        [SerializeField] private Rect playableBoundary;
+        [SerializeField] private float outerBoundaryMargin = OuterBoundaryMargin;
+        [SerializeField] private Renderer boundaryGround;
 
         [SerializeField] private Transform generatedRoot;
         private Vector3 extractionPosition;
         private bool hasExtractionSite;
         private ExtractionSiteTheme extractionTheme;
         private Transform extractionSite;
+        private Material boundaryMaterial;
+        private Material boundarySource;
 
         public MissionMapTheme Theme => theme;
         public int TerrainDetailCount => terrainDetailCount;
@@ -56,6 +63,24 @@ namespace AlmostDelivered.MapGeneration
         public bool HasExtractionSite => hasExtractionSite;
         public Vector3 ExtractionPosition => extractionPosition;
         public ExtractionSiteTheme ExtractionTheme => extractionTheme;
+        public Rect PlayableBoundary => playableBoundary;
+        public Rect VisualBoundary => ExpandBounds(playableBoundary, outerBoundaryMargin);
+
+        public static Rect ExpandBounds(Rect bounds, float margin)
+        {
+            margin = Mathf.Max(0f, margin);
+            return Rect.MinMaxRect(bounds.xMin - margin, bounds.yMin - margin,
+                bounds.xMax + margin, bounds.yMax + margin);
+        }
+
+        public void ConfigureOuterBoundary(Rect bounds, Renderer ground,
+            float margin = OuterBoundaryMargin)
+        {
+            playableBoundary = bounds;
+            boundaryGround = ground;
+            outerBoundaryMargin = Mathf.Max(0f, margin);
+            generateOuterBoundary = ground != null && bounds.width > 0f && bounds.height > 0f;
+        }
 
         public void ConfigureExtractionSite(int seed, Rect bounds, Gameplay.Payload.PayloadRoutePlan route)
         {
@@ -166,6 +191,7 @@ namespace AlmostDelivered.MapGeneration
         {
             LastSeed = seed;
             ReplaceGeneratedRoot();
+            if (generateOuterBoundary) BuildOuterBoundary(seed);
             if (theme == null)
             {
                 return;
@@ -225,6 +251,105 @@ namespace AlmostDelivered.MapGeneration
                 .02f,
                 foliageExclusions);
             if (hasExtractionSite) BuildExtractionSite();
+        }
+
+        private void BuildOuterBoundary(int seed)
+        {
+            if (boundaryGround == null || outerBoundaryMargin <= 0f) return;
+            var visual = VisualBoundary;
+            var floor = boundaryGround.transform;
+            var scale = floor.localScale;
+            floor.localScale = new Vector3(visual.width, scale.y, visual.height);
+
+            var source = boundaryGround.sharedMaterial;
+            if (source != null)
+            {
+                if (boundaryMaterial == null || boundarySource != source)
+                {
+                    if (boundaryMaterial != null)
+                    {
+                        if (Application.isPlaying) Destroy(boundaryMaterial);
+                        else DestroyImmediate(boundaryMaterial);
+                    }
+                    boundaryMaterial = new Material(source);
+                    boundarySource = source;
+                }
+                boundaryMaterial.color = Color.Lerp(source.color, new Color(.12f, .14f, .11f), .42f);
+            }
+
+            var half = outerBoundaryMargin * .5f;
+            var center = playableBoundary.center;
+            CreateBoundaryShelf("West impassable ridge",
+                new Vector3(playableBoundary.xMin - half, 1.35f, center.y),
+                new Vector3(outerBoundaryMargin, 3f, visual.height));
+            CreateBoundaryShelf("East impassable ridge",
+                new Vector3(playableBoundary.xMax + half, 1.35f, center.y),
+                new Vector3(outerBoundaryMargin, 3f, visual.height));
+            CreateBoundaryShelf("South impassable ridge",
+                new Vector3(center.x, 1.35f, playableBoundary.yMin - half),
+                new Vector3(playableBoundary.width, 3f, outerBoundaryMargin));
+            CreateBoundaryShelf("North impassable ridge",
+                new Vector3(center.x, 1.35f, playableBoundary.yMax + half),
+                new Vector3(playableBoundary.width, 3f, outerBoundaryMargin));
+
+            var random = new System.Random(unchecked(seed ^ 0x3A71C29B));
+            AddBoundaryRocks(random, true, playableBoundary.xMin, -1f,
+                playableBoundary.yMin, playableBoundary.yMax);
+            AddBoundaryRocks(random, true, playableBoundary.xMax, 1f,
+                playableBoundary.yMin, playableBoundary.yMax);
+            AddBoundaryRocks(random, false, playableBoundary.yMin, -1f,
+                playableBoundary.xMin, playableBoundary.xMax);
+            AddBoundaryRocks(random, false, playableBoundary.yMax, 1f,
+                playableBoundary.xMin, playableBoundary.xMax);
+
+            var arena = transform.parent;
+            if (arena == null) return;
+            foreach (var name in new[] { "North Boundary", "South Boundary", "West Boundary", "East Boundary" })
+            {
+                var oldWall = arena.Find(name)?.GetComponent<Renderer>();
+                if (oldWall != null) oldWall.enabled = false;
+            }
+        }
+
+        private void CreateBoundaryShelf(string name, Vector3 position, Vector3 size)
+        {
+            var shelf = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            shelf.name = name;
+            shelf.transform.SetParent(generatedRoot, false);
+            shelf.transform.position = position;
+            shelf.transform.localScale = size;
+            shelf.GetComponent<Renderer>().sharedMaterial = boundaryMaterial ?? boundaryGround.sharedMaterial;
+        }
+
+        private void AddBoundaryRocks(System.Random random, bool vertical, float edge,
+            float outward, float start, float end)
+        {
+            var count = Mathf.CeilToInt((end - start) / 15f);
+            for (var index = 0; index < count; index++)
+            {
+                var along = Mathf.Lerp(start, end, (index + .5f) / count);
+                var depth = 2f + (float)random.NextDouble() * 3f;
+                var height = 2.2f + (float)random.NextDouble() * 2.2f;
+                var position = vertical
+                    ? new Vector3(edge + outward * depth, height * .42f, along)
+                    : new Vector3(along, height * .42f, edge + outward * depth);
+                var rock = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                rock.name = "Boundary rock";
+                rock.transform.SetParent(generatedRoot, false);
+                rock.transform.position = position;
+                rock.transform.localScale = vertical
+                    ? new Vector3(depth * 1.8f, height, 10f + (float)random.NextDouble() * 6f)
+                    : new Vector3(10f + (float)random.NextDouble() * 6f, height, depth * 1.8f);
+                rock.GetComponent<Renderer>().sharedMaterial = boundaryMaterial ?? boundaryGround.sharedMaterial;
+                rock.GetComponent<Collider>().enabled = false;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (boundaryMaterial == null) return;
+            if (Application.isPlaying) Destroy(boundaryMaterial);
+            else DestroyImmediate(boundaryMaterial);
         }
 
         private void BuildExtractionSite()
@@ -307,8 +432,8 @@ namespace AlmostDelivered.MapGeneration
             var renderer = piece.GetComponent<Renderer>();
             if (renderer != null)
             {
-                renderer.material.EnableKeyword("_EMISSION");
-                renderer.material.SetColor("_EmissionColor", color * .75f);
+                renderer.sharedMaterial.EnableKeyword("_EMISSION");
+                renderer.sharedMaterial.SetColor("_EmissionColor", color * .75f);
             }
             return piece;
         }
@@ -331,7 +456,7 @@ namespace AlmostDelivered.MapGeneration
             if (shader != null)
             {
                 var material = new Material(shader) { color = color };
-                piece.GetComponent<Renderer>().material = material;
+                piece.GetComponent<Renderer>().sharedMaterial = material;
             }
             return piece;
         }

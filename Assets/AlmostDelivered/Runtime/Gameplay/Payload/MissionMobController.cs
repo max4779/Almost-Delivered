@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using AlmostDelivered.Combat;
 using AlmostDelivered.Presentation;
+using AlmostDelivered.Networking;
 using UnityEngine;
 
 namespace AlmostDelivered.Gameplay.Payload
@@ -79,6 +80,8 @@ namespace AlmostDelivered.Gameplay.Payload
         private static readonly HashSet<MissionMobController> ActiveMobs = new HashSet<MissionMobController>();
 
         [SerializeField] private Transform target;
+        private Transform originalPlayerTarget;
+        private float nextNetworkTargetTime;
         [SerializeField] private Transform cargoTarget;
         [SerializeField] private RangedAttackController rangedAttack;
         [SerializeField, Min(1f)] private float turnSpeed = 360f;
@@ -213,6 +216,7 @@ namespace AlmostDelivered.Gameplay.Payload
         {
             Definition = definition;
             target = combatTarget;
+            originalPlayerTarget = combatTarget;
             rangedAttack = attack;
             nextContactTime = 0f;
             verticalVelocity = 0f;
@@ -319,6 +323,13 @@ namespace AlmostDelivered.Gameplay.Payload
             {
                 TickDeath(deltaTime);
                 return;
+            }
+
+            if (NetworkSession.IsConnected && NetworkSession.Instance.IsHost &&
+                NetworkSession.Instance.PartySize > 1 && now >= nextNetworkTargetTime)
+            {
+                nextNetworkTargetTime = now + .25f;
+                target = NetworkPlayerAvatar.ClosestMissionPlayer(transform.position, originalPlayerTarget);
             }
 
             if (IsDefeated || (target == null && !IsCargoSaboteur))
@@ -809,9 +820,10 @@ namespace AlmostDelivered.Gameplay.Payload
             lastKnownHealth = current;
             if (tookDamage)
             {
-                if (assaultingCargo && !IsCargoSaboteur)
-                    ReceiveAlert(false, transform.position);
-                AlertNearbyMobs();
+                // Cargo assault waves already have a destination. Turret fire does not
+                // reveal the player, so keep their advance and let sight/noise do that.
+                if (!assaultingCargo)
+                    AlertNearbyMobs();
             }
         }
 

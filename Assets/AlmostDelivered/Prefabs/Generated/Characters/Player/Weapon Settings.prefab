@@ -138,7 +138,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 59f5590ff676ce943a7a95bbfd537041, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  damage: 8
+  damage: 10
   fireCooldown: 0.12
   magazineSize: 20
   reloadSeconds: 1.8
@@ -197,7 +197,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fb39fd9c977575340a075ca60c51053f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  damage: 34
+  damage: 46
   reach: 2.8
   arcDegrees: 140
   attackCooldown: 0.55

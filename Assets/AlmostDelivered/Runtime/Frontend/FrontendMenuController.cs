@@ -7,11 +7,27 @@ namespace AlmostDelivered.Frontend
     {
         private void Awake()
         {
-            if (GetComponent<NetworkLobbyMenu>() == null)
-                gameObject.AddComponent<NetworkLobbyMenu>();
+            // The old IMGUI connection panel is kept for prototype work, but the
+            // title screen now owns all player-facing navigation.
+            var debugLobby = GetComponent<NetworkLobbyMenu>();
+            if (debugLobby != null) debugLobby.enabled = false;
+            if (GetComponent<FrontendHomeScreen>() == null)
+                gameObject.AddComponent<FrontendHomeScreen>();
         }
 
         public void StartGame()
+        {
+            StartHostedGame();
+        }
+
+        public void StartHostedGame()
+        {
+            var session = NetworkSession.Ensure();
+            if (!session.StartHost())
+                GetComponent<FrontendHomeScreen>()?.ShowNotice(session.Status);
+        }
+
+        public void StartSoloGame()
         {
             GameSceneFlow.LoadDepartureHub();
         }

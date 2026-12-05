@@ -74,7 +74,7 @@ namespace AlmostDelivered.Gameplay
         private void OnDisable()
         {
             rollRemaining = 0f;
-            health?.SetInvulnerable(false);
+            health?.SetInvulnerable(this, false);
         }
 
         public void ApplySettings(PlayerMobilitySettings settings)
@@ -145,7 +145,7 @@ namespace AlmostDelivered.Gameplay
         private void SyncInvulnerability()
         {
             if (health == null) health = GetComponent<ActorHealth>();
-            health?.SetInvulnerable(IsRollInvulnerable);
+            health?.SetInvulnerable(this, IsRollInvulnerable);
         }
     }
 }

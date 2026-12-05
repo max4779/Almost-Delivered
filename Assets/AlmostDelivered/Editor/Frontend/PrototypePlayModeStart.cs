@@ -13,33 +13,33 @@ namespace AlmostDelivered.Editor.Frontend
         {
             if (Application.isBatchMode)
                 EditorSceneManager.playModeStartScene = null;
-            EditorApplication.delayCall += SetHubAsPlayStart;
+            EditorApplication.delayCall += SetFrontendAsPlayStart;
         }
 
-        private static void SetHubAsPlayStart()
+        private static void SetFrontendAsPlayStart()
         {
             if (Application.isBatchMode || SessionState.GetBool(TestModeKey, false))
             {
                 EditorSceneManager.playModeStartScene = null;
                 return;
             }
-            var hub = AssetDatabase.LoadAssetAtPath<SceneAsset>(FrontendSceneBuilder.DepartureHubScenePath);
-            if (hub != null)
-                EditorSceneManager.playModeStartScene = hub;
+            var frontend = AssetDatabase.LoadAssetAtPath<SceneAsset>(FrontendSceneBuilder.FrontendScenePath);
+            if (frontend != null)
+                EditorSceneManager.playModeStartScene = frontend;
         }
 
         [MenuItem("Almost Delivered/Tests/Use test runner start scene")]
         private static void EnableTestRunnerStart()
         {
             SessionState.SetBool(TestModeKey, true);
-            SetHubAsPlayStart();
+            SetFrontendAsPlayStart();
         }
 
-        [MenuItem("Almost Delivered/Tests/Restore hub play start")]
-        private static void RestoreHubStart()
+        [MenuItem("Almost Delivered/Tests/Restore title play start")]
+        private static void RestoreFrontendStart()
         {
             SessionState.SetBool(TestModeKey, false);
-            SetHubAsPlayStart();
+            SetFrontendAsPlayStart();
         }
     }
 }

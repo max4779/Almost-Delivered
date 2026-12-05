@@ -15,7 +15,7 @@ namespace AlmostDelivered.Frontend
         {
             return string.Equals(sceneName, FrontendScene, StringComparison.Ordinal)
                 || string.Equals(sceneName, DepartureHubScene, StringComparison.Ordinal)
-                || string.Equals(sceneName, MissionPrototypeScene, StringComparison.Ordinal);
+                || MissionPlanetCatalog.IsMissionScene(sceneName);
         }
 
         public static void LoadScene(string sceneName)
@@ -29,7 +29,7 @@ namespace AlmostDelivered.Frontend
             {
                 if (sceneName == FrontendScene)
                     NetworkSession.Instance.Disconnect();
-                else if (sceneName == MissionPrototypeScene && NetworkSession.IsClientOnly)
+                else if (MissionPlanetCatalog.IsMissionScene(sceneName) && NetworkSession.IsClientOnly)
                 {
                     NetworkSession.Instance.RequestMission();
                     return;
@@ -63,6 +63,15 @@ namespace AlmostDelivered.Frontend
         public static void LoadMissionPrototype()
         {
             LoadScene(MissionPrototypeScene);
+        }
+
+        public static void LoadSelectedMission()
+        {
+            var missionId = NetworkSession.IsConnected
+                ? NetworkSession.Instance.SelectedMissionId
+                : HubDepartureFlow.Instance != null ? HubDepartureFlow.Instance.SelectedMissionId : 0;
+            if (!MissionPlanetCatalog.IsValidId(missionId)) return;
+            LoadScene(MissionPlanetCatalog.ById(missionId).SceneName);
         }
 
         public static void QuitGame()
